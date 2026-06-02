@@ -1,0 +1,1187 @@
+# PROMPT 7 — Formularios schema-driven (27 tipos) + UI de triggers
+
+> **Cómo usar:** Sesión NUEVA de Claude Code en VSCode, workspace en `Sichat-vue`. Pega este archivo completo. Este es el prompt más grande de la serie — déjalo correr completo, no interrumpas a media generación.
+
+---
+
+## Pre-requisitos
+
+- ✅ Prompt 6 completado y validado visualmente
+- ✅ El canvas, drag-drop, save y reload funcionan
+- ✅ Hoy el panel derecho muestra un textarea con JSON crudo
+- ✅ Las tablas `flow_triggers` existen y `FlowTrigger` model está en Prompt 1
+
+---
+
+## Objetivo
+
+Reemplazar el textarea JSON del panel derecho por **formularios visuales específicos por tipo de nodo**, igual al patrón `NODE_FORM_SCHEMA` que ya existe en Yamii pero portado a componentes Vue 3 + Vuetify 3.
+
+Además, agregar **UI de triggers** (modal accesible desde el editor) para configurar qué dispara cada flujo.
+
+---
+
+## REGLAS CRÍTICAS
+
+✅ Reusa los componentes Vuetify 3 existentes.
+✅ Cada formulario emite `@update:payload` con el payload **completo** (no patches parciales).
+✅ Para los nodos Microsip con selectores dinámicos: prueba primero llamar a Backend_microsip; si falla cae a input de texto con mensaje "No se pudieron cargar las opciones, escribe el ID manualmente".
+✅ Strings en español, hardcoded.
+✅ Si una variable no existe en el contexto, no falles — usa fallback vacío.
+
+❌ No modifiques migraciones ni modelos.
+❌ No reescribas el canvas (`FlowCanvas.vue`, `BaseFlowNode.vue` quedan intactos).
+❌ No instales paquetes nuevos.
+❌ No cambies el formato del payload en BD.
+
+---
+
+## Fase 0 — Pre-flight
+
+1. Leer `Frontend/src/components/FlowBuilder/properties/NodePropertiesPanel.vue` actual.
+2. Confirmar que `FlowBuilderStore.js` expone `updateNodePayload(id, payload)`.
+3. Listar tipos existentes en `node-types` si tienes el backend corriendo:
+   ```bash
+   curl -H "Authorization: Bearer <TOKEN>" http://localhost:8000/api/admin/flow-builder/node-types | jq '.data[].nodes[].type'
+   ```
+   Deben ser 27 tipos.
+
+---
+
+## Fase 1 — Componentes compartidos
+
+Crear bajo `Frontend/src/components/FlowBuilder/properties/shared/`:
+
+### 1.1 — `PayloadJsonFallback.vue`
+
+```vue
+<template>
+  <div>
+    <v-alert type="warning" variant="tonal" density="compact" class="mb-2">
+      Editor avanzado: este tipo de nodo aún no tiene formulario visual.
+    </v-alert>
+    <div class="text-caption text-grey mb-1">Payload (JSON)</div>
+    <v-textarea v-model="text" :error-messages="error ? [error] : []"
+                rows="12" variant="outlined" density="compact"
+                class="json-textarea" @input="onInput" />
+  </div>
+</template>
+
+<script setup>
+import { ref, watch } from 'vue';
+const props = defineProps({ payload: { default: null }, nodeType: { type: String, required: true } });
+const emit = defineEmits(['update:payload']);
+const text = ref(JSON.stringify(props.payload ?? {}, null, 2));
+const error = ref(null);
+watch(() => props.payload, (v) => {
+    const t = JSON.stringify(v ?? {}, null, 2);
+    if (t !== text.value) text.value = t;
+});
+function onInput() {
+    try { emit('update:payload', JSON.parse(text.value || '{}')); error.value = null; }
+    catch (e) { error.value = 'JSON inválido: ' + e.message; }
+}
+</script>
+<style scoped>.json-textarea :deep(textarea) { font-family: ui-monospace, monospace; font-size: 12px; }</style>
+```
+
+### 1.2 — `VariableHelper.vue`
+
+Chips para insertar variables de contexto:
+
+```vue
+<template>
+  <div class="variable-helper mt-2">
+    <div class="text-caption text-grey mb-1">{{ label }}</div>
+    <div class="d-flex flex-wrap ga-1">
+      <v-chip v-for="v in variables" :key="v.code" size="x-small"
+              prepend-icon="mdi-variable" class="cursor-pointer"
+              @click="$emit('insert', v.code)">
+        {{ v.label }}
+      </v-chip>
+    </div>
+  </div>
+</template>
+
+<script setup>
+defineProps({ label: { type: String, default: 'Variables (click para insertar):' } });
+defineEmits(['insert']);
+const variables = [
+    { code: '{{context.last_input}}', label: 'Último input' },
+    { code: '{{context.nombre_cliente}}', label: 'Nombre' },
+    { code: '{{context.cliente_id}}', label: 'ID cliente' },
+    { code: '{{context.articulo_id}}', label: 'ID artículo' },
+    { code: '{{cart.total}}', label: 'Total carrito' },
+    { code: '{{cart.items_count}}', label: '# items' },
+];
+</script>
+<style scoped>.cursor-pointer { cursor: pointer; }</style>
+```
+
+### 1.3 — `ButtonsRepeater.vue`
+
+Repeater de 1-3 botones (límite Meta), cada uno con `id` y `title` (max 20 chars):
+
+```vue
+<template>
+  <div>
+    <div class="d-flex align-center mb-2">
+      <span class="text-body-2 font-weight-medium">Botones ({{ items.length }}/3)</span>
+      <v-spacer />
+      <v-btn size="x-small" variant="tonal" prepend-icon="mdi-plus"
+             :disabled="items.length >= 3" @click="add">Agregar</v-btn>
+    </div>
+    <div v-for="(b, i) in items" :key="i" class="btn-row mb-2 pa-2">
+      <div class="d-flex align-center mb-1">
+        <span class="text-caption text-grey">Botón {{ i + 1 }}</span>
+        <v-spacer />
+        <v-btn icon="mdi-close" size="x-small" variant="text" color="error"
+               :disabled="items.length <= 1" @click="remove(i)" />
+      </div>
+      <v-text-field :model-value="b.id" label="ID interno" density="compact" hide-details variant="outlined"
+                    placeholder="ej: opt_a" @update:model-value="update(i, 'id', $event)" />
+      <v-text-field :model-value="b.title" label="Texto visible (máx 20)" density="compact" hide-details
+                    variant="outlined" class="mt-2" :counter="20" maxlength="20"
+                    @update:model-value="update(i, 'title', $event)" />
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed } from 'vue';
+const props = defineProps({ modelValue: { type: Array, default: () => [] } });
+const emit = defineEmits(['update:modelValue']);
+const items = computed(() => props.modelValue || []);
+function add() {
+    if (items.value.length >= 3) return;
+    const n = items.value.length + 1;
+    emit('update:modelValue', [...items.value, { id: `btn_${n}`, title: `Opción ${n}` }]);
+}
+function remove(i) {
+    if (items.value.length <= 1) return;
+    emit('update:modelValue', items.value.filter((_, x) => x !== i));
+}
+function update(i, k, v) {
+    emit('update:modelValue', items.value.map((b, x) => x === i ? { ...b, [k]: v } : b));
+}
+</script>
+<style scoped>.btn-row { border: 1px solid #e5e7eb; border-radius: 6px; background: #f9fafb; }</style>
+```
+
+### 1.4 — `ListSectionsRepeater.vue`
+
+Repeater anidado para `interactive_list`. Estructura:
+```javascript
+sections: [{ title, rows: [{id, title, description}] }]
+```
+
+Implementa con dos niveles de v-for. Límites Meta: 10 secciones, 10 rows totales, title 24 chars, description 72 chars. UI similar al ButtonsRepeater pero con sub-repeater de rows dentro de cada section. Botones "Agregar sección" y "Agregar fila" dentro de cada sección.
+
+### 1.5 — `MicrosipResourceSelect.vue`
+
+Selector dinámico que carga opciones de Backend_microsip y degrada a input si falla:
+
+```vue
+<template>
+  <div>
+    <v-select v-if="!fallbackMode"
+              :model-value="modelValue"
+              :items="options"
+              :loading="loading"
+              :label="label"
+              :item-title="itemTitle"
+              :item-value="itemValue"
+              :prepend-inner-icon="icon"
+              density="compact" variant="outlined" clearable
+              @update:model-value="$emit('update:modelValue', $event)" />
+
+    <v-text-field v-else
+                  :model-value="modelValue"
+                  :label="label + ' (manual)'"
+                  :prepend-inner-icon="icon"
+                  hint="No se pudo cargar la lista. Escribe el ID."
+                  persistent-hint
+                  density="compact" variant="outlined"
+                  @update:model-value="$emit('update:modelValue', $event)" />
+
+    <v-btn v-if="fallbackMode" size="x-small" variant="text" prepend-icon="mdi-refresh"
+           class="mt-1" @click="load">Reintentar</v-btn>
+  </div>
+</template>
+
+<script setup>
+import { ref, onMounted } from 'vue';
+import axios from 'axios';
+
+const props = defineProps({
+    modelValue: { default: null },
+    endpoint: { type: String, required: true },
+    label: { type: String, required: true },
+    icon: { type: String, default: 'mdi-database' },
+    itemTitle: { type: String, default: 'nombre' },
+    itemValue: { type: String, default: 'id' },
+    extraOptions: { type: Array, default: () => [] },
+});
+defineEmits(['update:modelValue']);
+
+const options = ref([]);
+const loading = ref(false);
+const fallbackMode = ref(false);
+
+async function load() {
+    loading.value = true;
+    fallbackMode.value = false;
+    try {
+        const { data } = await axios.post(props.endpoint, {});
+        const list = data?.dataset?.data || data?.data || data || [];
+        options.value = [...props.extraOptions, ...list];
+    } catch (e) {
+        fallbackMode.value = true;
+        console.warn(`MicrosipResourceSelect failed for ${props.endpoint}:`, e.message);
+    } finally {
+        loading.value = false;
+    }
+}
+onMounted(load);
+</script>
+```
+
+> **Nota:** la URL exacta del endpoint depende del patrón actual de Sichat. Verifica con Fase 0 si es `/microsip/almacenes` (POST según el código existente) u otra cosa.
+
+---
+
+## Fase 2 — Formularios concretos (27 tipos)
+
+Crea en `Frontend/src/components/FlowBuilder/properties/forms/`:
+
+### Tabla maestra
+
+| Archivo | Tipos que atiende | Implementación |
+|---|---|---|
+| `EmptyForm.vue` | `start` | Solo alert "este nodo no tiene configuración" |
+| `EndForm.vue` | `end` | Textarea opcional "mensaje de despedida" |
+| `TextMessageForm.vue` | `message`, `cancel_process`, `handoff_human`, `location_request` | Textarea + VariableHelper |
+| `WaitInputForm.vue` | `wait_input` | Textarea + variable_name + timeout_minutes |
+| `MediaWithCaptionForm.vue` | `image`, `video`, `document` | URL + caption + (filename) + preview |
+| `AudioForm.vue` | `audio` | Solo URL |
+| `DelayForm.vue` | `delay` | Number con suffix "segundos" + alert cron |
+| `InteractiveButtonsForm.vue` | `interactive_buttons` | Body + header + footer + `ButtonsRepeater` |
+| `InteractiveListForm.vue` | `interactive_list` | Body + header + footer + button + `ListSectionsRepeater` |
+| `ConditionForm.vue` | `condition` | Operator select + left/right + true_label/false_label |
+| `AiMessageForm.vue` | `ai_message` | Prompt + tone select + temperature |
+| `AiCollectForm.vue` | `ai_collect` | Prompt + extract_fields CSV + variable_name |
+| `AiClassifyForm.vue` | `ai_classify` | Prompt + categories CSV + variable_name |
+| `SurveyForm.vue` | `survey` | Repeater de preguntas |
+| `MicrosipArticuloPickerForm.vue` | `microsip_articulo_picker` | Almacén + precio mode + drill-down + page_size |
+| `MicrosipBuscarArticuloForm.vue` | `microsip_buscar_articulo` | Placeholder + scope + max_results |
+| `MicrosipMostrarArticuloForm.vue` | `microsip_mostrar_articulo` | articulo_id_from + flags display |
+| `MicrosipAgregarCarritoForm.vue` | `microsip_agregar_carrito` | articulo_id_from + cantidad_from + confirmar |
+| `MicrosipShowCartForm.vue` | `microsip_show_cart` | intro_text + totales + agrupar |
+| `MicrosipIdentificarClienteForm.vue` | `microsip_identificar_cliente` | use_phone + fallback_rfc + on_not_found |
+| `MicrosipConsultaSaldoForm.vue` | `microsip_consulta_saldo` | cliente_id_from + flags |
+| `MicrosipCheckStockForm.vue` | `microsip_check_stock` | articulo_id_from + almacén + accion_sin_stock |
+| `MicrosipCrearPedidoForm.vue` | `microsip_crear_pedido` | almacén + condiciones + confirmar + success/error text |
+| `MicrosipCrearRemisionForm.vue` | `microsip_crear_remision` | Igual + tipo_remision |
+| `MicrosipCrearFacturaForm.vue` | `microsip_crear_factura` | Igual + uso_cfdi + forma_pago SAT |
+| `MicrosipVentaMostradorForm.vue` | `microsip_venta_mostrador` | Caja + sucursal + tipo_pago |
+
+### Plantillas completas (los 6 más complejos)
+
+#### TextMessageForm.vue
+
+```vue
+<template>
+  <div>
+    <v-textarea :model-value="payload.text || ''"
+                :label="textLabel" :placeholder="textPlaceholder"
+                rows="5" variant="outlined" density="compact" auto-grow
+                @update:model-value="update('text', $event)" />
+    <VariableHelper @insert="onInsert" />
+  </div>
+</template>
+
+<script setup>
+import { computed } from 'vue';
+import VariableHelper from '../shared/VariableHelper.vue';
+
+const props = defineProps({
+    payload: { type: Object, default: () => ({}) },
+    nodeType: { type: String, required: true },
+});
+const emit = defineEmits(['update:payload']);
+
+const textLabel = computed(() => ({
+    message: 'Mensaje a enviar',
+    cancel_process: 'Mensaje de cancelación',
+    handoff_human: 'Mensaje antes de transferir',
+    location_request: 'Texto al solicitar ubicación',
+}[props.nodeType] || 'Texto'));
+
+const textPlaceholder = computed(() => ({
+    message: 'Hola {{context.nombre_cliente}}, ¿en qué te ayudo?',
+    cancel_process: 'Tu proceso fue cancelado. Escribe "hola" para volver a empezar.',
+    handoff_human: 'Un momento, te conecto con un asesor humano...',
+    location_request: 'Compárteme tu ubicación para enviarte la dirección.',
+}[props.nodeType] || ''));
+
+function update(field, value) {
+    emit('update:payload', { ...props.payload, [field]: value });
+}
+function onInsert(code) {
+    update('text', (props.payload.text || '') + code);
+}
+</script>
+```
+
+#### ConditionForm.vue
+
+```vue
+<template>
+  <div>
+    <v-select :model-value="payload.left || '{{context.last_input}}'"
+              :items="leftOptions" item-title="label" item-value="value"
+              label="¿Qué evaluar?" density="compact" variant="outlined"
+              @update:model-value="update('left', $event)" />
+
+    <v-select :model-value="payload.operator || 'equals'"
+              :items="operatorOptions" item-title="label" item-value="value"
+              label="Operador" density="compact" variant="outlined" class="mt-2"
+              @update:model-value="update('operator', $event)" />
+
+    <v-text-field v-if="needsRightValue"
+                  :model-value="payload.right || ''"
+                  label="Valor a comparar"
+                  density="compact" variant="outlined" class="mt-2"
+                  @update:model-value="update('right', $event)" />
+
+    <v-divider class="my-3" />
+
+    <div class="text-caption text-grey mb-2">Etiquetas de las salidas (handles):</div>
+    <v-text-field :model-value="payload.yes_label || 'Sí'"
+                  label="Etiqueta rama SÍ" prepend-inner-icon="mdi-check-circle"
+                  density="compact" variant="outlined"
+                  @update:model-value="update('yes_label', $event)" />
+    <v-text-field :model-value="payload.no_label || 'No'"
+                  label="Etiqueta rama NO" prepend-inner-icon="mdi-close-circle"
+                  density="compact" variant="outlined" class="mt-2"
+                  @update:model-value="update('no_label', $event)" />
+
+    <v-alert type="info" variant="tonal" density="compact" class="mt-3">
+      Las dos salidas usan los handles internos <code>yes</code> y <code>no</code>.
+    </v-alert>
+  </div>
+</template>
+
+<script setup>
+import { computed } from 'vue';
+
+const props = defineProps({ payload: { type: Object, default: () => ({}) } });
+const emit = defineEmits(['update:payload']);
+
+const leftOptions = [
+    { value: '{{context.last_input}}', label: 'Último input del usuario' },
+    { value: '{{context.cliente_id}}', label: 'ID cliente Microsip' },
+    { value: '{{context.nombre_cliente}}', label: 'Nombre del cliente' },
+    { value: '{{context.articulo_id}}', label: 'ID artículo actual' },
+    { value: '{{cart.total}}', label: 'Total del carrito' },
+    { value: '{{cart.items_count}}', label: 'Cantidad de items' },
+];
+
+const operatorOptions = [
+    { value: 'equals', label: 'Es igual a' },
+    { value: 'not_equals', label: 'Es diferente a' },
+    { value: 'contains', label: 'Contiene' },
+    { value: 'not_contains', label: 'No contiene' },
+    { value: 'starts_with', label: 'Empieza con' },
+    { value: 'ends_with', label: 'Termina con' },
+    { value: 'greater_than', label: 'Mayor que' },
+    { value: 'less_than', label: 'Menor que' },
+    { value: 'greater_or_equal', label: 'Mayor o igual que' },
+    { value: 'less_or_equal', label: 'Menor o igual que' },
+    { value: 'is_empty', label: 'Está vacío' },
+    { value: 'is_not_empty', label: 'No está vacío' },
+    { value: 'in_list', label: 'Está en lista (CSV)' },
+    { value: 'not_in_list', label: 'No está en lista' },
+    { value: 'regex_match', label: 'Coincide con regex' },
+];
+
+const needsRightValue = computed(() => !['is_empty', 'is_not_empty'].includes(props.payload.operator));
+
+function update(field, value) {
+    emit('update:payload', { ...props.payload, [field]: value });
+}
+</script>
+```
+
+#### MicrosipArticuloPickerForm.vue
+
+```vue
+<template>
+  <div>
+    <div class="text-body-2 font-weight-medium mb-2">Fuente de stock</div>
+
+    <MicrosipResourceSelect
+      :model-value="payload.almacen_id || 'consolidado'"
+      endpoint="/microsip/almacenes"
+      label="Almacén"
+      icon="mdi-warehouse"
+      item-title="nombre"
+      item-value="almacen_id"
+      :extra-options="[{ almacen_id: 'consolidado', nombre: 'Consolidado (todos los almacenes)' }]"
+      @update:model-value="update('almacen_id', $event)" />
+
+    <v-divider class="my-3" />
+
+    <div class="text-body-2 font-weight-medium mb-2">Precios</div>
+
+    <v-radio-group :model-value="payload.precio_mode || 'ambos'" density="compact"
+                   @update:model-value="update('precio_mode', $event)">
+      <v-radio value="cliente" label="Precio real del cliente (SP GET_PRECIO_ARTCLI)" />
+      <v-radio value="lista" label="Precio de lista indicativo" />
+      <v-radio value="ambos" label="Auto: lista si no hay cliente, real si sí (recomendado)" />
+    </v-radio-group>
+
+    <v-checkbox :model-value="payload.mostrar_impuestos !== false"
+                label="Mostrar precio con impuestos incluidos"
+                density="compact" hide-details
+                @update:model-value="update('mostrar_impuestos', $event)" />
+
+    <v-divider class="my-3" />
+
+    <div class="text-body-2 font-weight-medium mb-2">Navegación del catálogo</div>
+
+    <v-select :model-value="payload.drill_down_mode || 'auto'"
+              :items="drillDownOptions" item-title="label" item-value="value"
+              label="Profundidad del drill-down" density="compact" variant="outlined"
+              @update:model-value="update('drill_down_mode', $event)" />
+
+    <v-text-field :model-value="payload.page_size || 10"
+                  type="number" min="3" max="10"
+                  label="Items por página (máx 10)"
+                  density="compact" variant="outlined" class="mt-2"
+                  hint="WhatsApp lista limita a 10 rows totales"
+                  persistent-hint
+                  @update:model-value="update('page_size', parseInt($event, 10))" />
+
+    <v-divider class="my-3" />
+
+    <v-textarea :model-value="payload.intro_text || '¿Qué necesitas? Te muestro el catálogo:'"
+                label="Texto de bienvenida"
+                rows="2" auto-grow density="compact" variant="outlined"
+                @update:model-value="update('intro_text', $event)" />
+
+    <v-textarea :model-value="payload.empty_results_text || 'No encontré resultados. Intenta otra búsqueda.'"
+                label="Mensaje si no hay resultados"
+                rows="2" auto-grow density="compact" variant="outlined" class="mt-2"
+                @update:model-value="update('empty_results_text', $event)" />
+
+    <v-alert type="info" variant="tonal" density="compact" class="mt-3">
+      El nodo guarda <code>articulo_id</code> en el contexto al seleccionar.
+    </v-alert>
+  </div>
+</template>
+
+<script setup>
+import MicrosipResourceSelect from '../shared/MicrosipResourceSelect.vue';
+
+const props = defineProps({ payload: { type: Object, default: () => ({}) } });
+const emit = defineEmits(['update:payload']);
+
+const drillDownOptions = [
+    { value: 'auto', label: 'Automático (detecta jerarquía)' },
+    { value: 'grupos_lineas_articulos', label: 'Grupos → Líneas → Artículos' },
+    { value: 'lineas_articulos', label: 'Líneas → Artículos (saltar grupos)' },
+    { value: 'articulos', label: 'Solo lista plana de artículos' },
+];
+
+function update(field, value) {
+    emit('update:payload', { ...props.payload, [field]: value });
+}
+</script>
+```
+
+#### MicrosipIdentificarClienteForm.vue
+
+```vue
+<template>
+  <div>
+    <v-textarea :model-value="payload.intro_text || ''"
+                label="Mensaje al pedir identificación (opcional)"
+                placeholder="Para mostrarte tu precio personalizado, ¿me das tu RFC?"
+                rows="2" auto-grow density="compact" variant="outlined"
+                @update:model-value="update('intro_text', $event)" />
+
+    <v-divider class="my-3" />
+
+    <div class="text-body-2 font-weight-medium mb-2">Estrategia</div>
+
+    <v-checkbox :model-value="payload.use_phone !== false"
+                label="Intentar primero por número de WhatsApp" density="compact" hide-details
+                @update:model-value="update('use_phone', $event)" />
+
+    <v-checkbox :model-value="payload.fallback_to_rfc !== false"
+                label="Si no encuentra por teléfono, pedir RFC" density="compact" hide-details
+                @update:model-value="update('fallback_to_rfc', $event)" />
+
+    <v-divider class="my-3" />
+
+    <div class="text-body-2 font-weight-medium mb-2">Si no encuentra al cliente</div>
+
+    <v-radio-group :model-value="payload.on_not_found || 'visitante'" density="compact"
+                   @update:model-value="update('on_not_found', $event)">
+      <v-radio value="visitante" label="Continuar como visitante (precio indicativo)" />
+      <v-radio value="handoff" label="Pasar a humano para alta manual" />
+      <v-radio value="end" label="Terminar conversación" />
+    </v-radio-group>
+
+    <v-textarea v-if="payload.on_not_found === 'end'"
+                :model-value="payload.not_found_message || ''"
+                label="Mensaje al terminar"
+                rows="2" auto-grow density="compact" variant="outlined" class="mt-2"
+                @update:model-value="update('not_found_message', $event)" />
+
+    <v-alert type="info" variant="tonal" density="compact" class="mt-3">
+      Al identificar guarda <code>cliente_id</code> y <code>nombre_cliente</code> en contexto.
+    </v-alert>
+  </div>
+</template>
+
+<script setup>
+const props = defineProps({ payload: { type: Object, default: () => ({}) } });
+const emit = defineEmits(['update:payload']);
+function update(field, value) { emit('update:payload', { ...props.payload, [field]: value }); }
+</script>
+```
+
+#### MicrosipCrearPedidoForm.vue (base para CrearRemision, VentaMostrador)
+
+```vue
+<template>
+  <div>
+    <MicrosipResourceSelect
+      :model-value="payload.almacen_id"
+      endpoint="/microsip/almacenes"
+      label="Almacén origen"
+      icon="mdi-warehouse"
+      item-title="nombre"
+      item-value="almacen_id"
+      @update:model-value="update('almacen_id', $event)" />
+
+    <v-divider class="my-3" />
+
+    <v-checkbox :model-value="payload.confirmar_antes !== false"
+                label="Confirmar con el cliente antes de crear"
+                density="compact" hide-details
+                @update:model-value="update('confirmar_antes', $event)" />
+
+    <v-textarea v-if="payload.confirmar_antes !== false"
+                :model-value="payload.confirmacion_text || '¿Confirmas el pedido por {{cart.total}}?'"
+                label="Texto de confirmación"
+                rows="2" auto-grow density="compact" variant="outlined" class="mt-2"
+                @update:model-value="update('confirmacion_text', $event)" />
+
+    <v-divider class="my-3" />
+
+    <v-textarea :model-value="payload.success_text || 'Tu pedido fue creado con el folio {{context.folio_creado}}.'"
+                label="Mensaje al cliente cuando se crea"
+                rows="2" auto-grow density="compact" variant="outlined"
+                @update:model-value="update('success_text', $event)" />
+
+    <v-textarea :model-value="payload.error_text || 'No pudimos crear tu pedido. Un asesor te contactará.'"
+                label="Mensaje si falla"
+                rows="2" auto-grow density="compact" variant="outlined" class="mt-2"
+                @update:model-value="update('error_text', $event)" />
+
+    <v-alert type="warning" variant="tonal" density="compact" class="mt-3">
+      Requiere cliente identificado y carrito con items. El handler hace rollback si Microsip rechaza.
+    </v-alert>
+  </div>
+</template>
+
+<script setup>
+import MicrosipResourceSelect from '../shared/MicrosipResourceSelect.vue';
+
+const props = defineProps({ payload: { type: Object, default: () => ({}) } });
+const emit = defineEmits(['update:payload']);
+function update(field, value) { emit('update:payload', { ...props.payload, [field]: value }); }
+</script>
+```
+
+#### MicrosipCrearFacturaForm.vue
+
+Extiende `MicrosipCrearPedidoForm.vue` y agrega:
+
+```vue
+<v-select :model-value="payload.uso_cfdi || 'G03'"
+          :items="usoCfdiOptions" item-title="label" item-value="value"
+          label="Uso CFDI" density="compact" variant="outlined" class="mt-2"
+          @update:model-value="update('uso_cfdi', $event)" />
+
+<v-select :model-value="payload.forma_pago || '99'"
+          :items="formaPagoOptions" item-title="label" item-value="value"
+          label="Forma de pago" density="compact" variant="outlined" class="mt-2"
+          @update:model-value="update('forma_pago', $event)" />
+```
+
+```javascript
+const usoCfdiOptions = [
+    { value: 'G01', label: 'G01 — Adquisición de mercancías' },
+    { value: 'G03', label: 'G03 — Gastos en general' },
+    { value: 'P01', label: 'P01 — Por definir' },
+    { value: 'S01', label: 'S01 — Sin efectos fiscales' },
+];
+
+const formaPagoOptions = [
+    { value: '01', label: '01 — Efectivo' },
+    { value: '02', label: '02 — Cheque nominativo' },
+    { value: '03', label: '03 — Transferencia electrónica' },
+    { value: '04', label: '04 — Tarjeta de crédito' },
+    { value: '28', label: '28 — Tarjeta de débito' },
+    { value: '99', label: '99 — Por definir' },
+];
+```
+
+### Lineamientos para los 15 formularios simples
+
+No detallo el código línea por línea — sigue estas reglas:
+
+1. **Estructura idéntica** al `TextMessageForm.vue` arriba: `defineProps` con `payload`, `defineEmits ['update:payload']`, función `update(field, value)` que emite el payload completo con el campo modificado.
+2. **Inputs Vuetify densos** (`density="compact"`, `variant="outlined"`).
+3. **`persistent-hint`** cuando el campo necesita explicación.
+4. **`v-alert tonal` al final** explicando qué hace el nodo.
+5. **Números**: convertir con `parseInt(v, 10)` o `parseFloat(v)` antes de emit.
+6. **Booleans**: el `update:model-value` da boolean directo, no strings.
+
+Campos por nodo (basado en `defaultPayload` del catálogo del Prompt 6):
+
+- **EndForm:** `{ text }` opcional textarea
+- **WaitInputForm:** `{ text, variable_name, timeout_minutes }`
+- **MediaWithCaptionForm:** `{ media_url, caption, filename? }` (filename solo para document)
+- **AudioForm:** `{ media_url }`
+- **DelayForm:** `{ seconds }` con max 86400
+- **InteractiveButtonsForm:** `{ text, header, footer, buttons }` con ButtonsRepeater
+- **InteractiveListForm:** `{ text, button, header, footer, sections }` con ListSectionsRepeater
+- **AiMessageForm:** `{ prompt, tone, temperature }`
+- **AiCollectForm:** `{ prompt, extract_fields, variable_name }`
+- **AiClassifyForm:** `{ prompt, categories, variable_name }`
+- **SurveyForm:** `{ questions }` con repeater
+- **MicrosipBuscarArticuloForm:** `{ placeholder, scope, max_results }`
+- **MicrosipMostrarArticuloForm:** `{ articulo_id_from, mostrar_imagen, mostrar_notas, mostrar_stock }`
+- **MicrosipAgregarCarritoForm:** `{ articulo_id_from, cantidad_from, confirmar }`
+- **MicrosipShowCartForm:** `{ intro_text, mostrar_totales, agrupar_por_linea }`
+- **MicrosipConsultaSaldoForm:** `{ cliente_id_from, mostrar_credito_disponible }`
+- **MicrosipCheckStockForm:** `{ articulo_id_from, almacen_id, accion_si_sin_stock }`
+- **MicrosipCrearRemisionForm:** igual CrearPedido + `tipo_remision`
+- **MicrosipVentaMostradorForm:** `{ caja_id, sucursal_id, tipo_pago }`
+
+---
+
+## Fase 3 — NodePropertiesPanel.vue actualizado (dispatcher)
+
+Reescribe `Frontend/src/components/FlowBuilder/properties/NodePropertiesPanel.vue`:
+
+```vue
+<template>
+  <div class="properties pa-3">
+    <template v-if="!node">
+      <div class="text-h6 mb-3">Propiedades del flujo</div>
+      <v-text-field v-if="store.currentFlow" v-model="flowName" label="Nombre"
+                    density="compact" variant="outlined" @blur="commitName" />
+      <v-textarea v-if="store.currentFlow" v-model="flowDescription"
+                  label="Descripción" rows="3" density="compact" variant="outlined"
+                  @blur="commitDescription" />
+      <v-select v-if="store.currentFlow" v-model="flowPurpose"
+                :items="purposeOptions" item-title="label" item-value="value"
+                label="Propósito" density="compact" variant="outlined"
+                @update:model-value="commitPurpose" />
+
+      <v-divider class="my-3" />
+
+      <v-btn block prepend-icon="mdi-flash" color="primary" variant="tonal"
+             @click="triggersDialog = true">
+        Configurar triggers
+      </v-btn>
+    </template>
+
+    <template v-else>
+      <div class="d-flex align-center mb-3">
+        <v-icon :icon="node.data.meta.icon" :color="node.data.meta.color" />
+        <div class="ml-2">
+          <div class="text-h6">{{ node.data.meta.label }}</div>
+          <div class="text-caption text-grey">{{ node.data.meta.category }}</div>
+        </div>
+        <v-spacer />
+        <v-btn v-if="canDelete" icon="mdi-delete" size="small" variant="text"
+               color="error" @click="onDelete" />
+      </div>
+
+      <v-text-field v-model="nodeLabel" label="Etiqueta del nodo"
+                    density="compact" variant="outlined" @blur="commitLabel" />
+
+      <v-divider class="my-3" />
+
+      <component :is="formComponent"
+                 :payload="node.data.payload || {}"
+                 :node-type="node.data.nodeType"
+                 @update:payload="onPayloadUpdate" />
+
+      <div class="text-caption text-grey mt-3">
+        Tipo: <code>{{ node.data.nodeType }}</code>
+      </div>
+    </template>
+
+    <TriggersDialog v-model="triggersDialog" :flow-id="store.currentFlow?.id" />
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, watch, onMounted } from 'vue';
+import { useFlowBuilderStore } from '@/stores/FlowBuilderStore';
+import FlowBuilderService from '@/services/FlowBuilder/FlowBuilderService';
+import TriggersDialog from './TriggersDialog.vue';
+
+import EmptyForm from './forms/EmptyForm.vue';
+import EndForm from './forms/EndForm.vue';
+import TextMessageForm from './forms/TextMessageForm.vue';
+import WaitInputForm from './forms/WaitInputForm.vue';
+import MediaWithCaptionForm from './forms/MediaWithCaptionForm.vue';
+import AudioForm from './forms/AudioForm.vue';
+import DelayForm from './forms/DelayForm.vue';
+import InteractiveButtonsForm from './forms/InteractiveButtonsForm.vue';
+import InteractiveListForm from './forms/InteractiveListForm.vue';
+import ConditionForm from './forms/ConditionForm.vue';
+import AiMessageForm from './forms/AiMessageForm.vue';
+import AiCollectForm from './forms/AiCollectForm.vue';
+import AiClassifyForm from './forms/AiClassifyForm.vue';
+import SurveyForm from './forms/SurveyForm.vue';
+import MicrosipArticuloPickerForm from './forms/MicrosipArticuloPickerForm.vue';
+import MicrosipBuscarArticuloForm from './forms/MicrosipBuscarArticuloForm.vue';
+import MicrosipMostrarArticuloForm from './forms/MicrosipMostrarArticuloForm.vue';
+import MicrosipAgregarCarritoForm from './forms/MicrosipAgregarCarritoForm.vue';
+import MicrosipShowCartForm from './forms/MicrosipShowCartForm.vue';
+import MicrosipIdentificarClienteForm from './forms/MicrosipIdentificarClienteForm.vue';
+import MicrosipConsultaSaldoForm from './forms/MicrosipConsultaSaldoForm.vue';
+import MicrosipCheckStockForm from './forms/MicrosipCheckStockForm.vue';
+import MicrosipCrearPedidoForm from './forms/MicrosipCrearPedidoForm.vue';
+import MicrosipCrearRemisionForm from './forms/MicrosipCrearRemisionForm.vue';
+import MicrosipCrearFacturaForm from './forms/MicrosipCrearFacturaForm.vue';
+import MicrosipVentaMostradorForm from './forms/MicrosipVentaMostradorForm.vue';
+import PayloadJsonFallback from './shared/PayloadJsonFallback.vue';
+
+const props = defineProps({ node: Object });
+const store = useFlowBuilderStore();
+
+const FORM_MAP = {
+    start: EmptyForm,
+    end: EndForm,
+    message: TextMessageForm,
+    wait_input: WaitInputForm,
+    cancel_process: TextMessageForm,
+    handoff_human: TextMessageForm,
+    location_request: TextMessageForm,
+    image: MediaWithCaptionForm,
+    video: MediaWithCaptionForm,
+    document: MediaWithCaptionForm,
+    audio: AudioForm,
+    delay: DelayForm,
+    interactive_buttons: InteractiveButtonsForm,
+    interactive_list: InteractiveListForm,
+    condition: ConditionForm,
+    ai_message: AiMessageForm,
+    ai_collect: AiCollectForm,
+    ai_classify: AiClassifyForm,
+    survey: SurveyForm,
+    microsip_articulo_picker: MicrosipArticuloPickerForm,
+    microsip_buscar_articulo: MicrosipBuscarArticuloForm,
+    microsip_mostrar_articulo: MicrosipMostrarArticuloForm,
+    microsip_agregar_carrito: MicrosipAgregarCarritoForm,
+    microsip_show_cart: MicrosipShowCartForm,
+    microsip_identificar_cliente: MicrosipIdentificarClienteForm,
+    microsip_consulta_saldo: MicrosipConsultaSaldoForm,
+    microsip_check_stock: MicrosipCheckStockForm,
+    microsip_crear_pedido: MicrosipCrearPedidoForm,
+    microsip_crear_remision: MicrosipCrearRemisionForm,
+    microsip_crear_factura: MicrosipCrearFacturaForm,
+    microsip_venta_mostrador: MicrosipVentaMostradorForm,
+};
+
+const formComponent = computed(() => {
+    return FORM_MAP[props.node?.data?.nodeType] || PayloadJsonFallback;
+});
+
+const flowName = ref('');
+const flowDescription = ref('');
+const flowPurpose = ref('general');
+const nodeLabel = ref('');
+const purposeOptions = ref([]);
+const triggersDialog = ref(false);
+
+onMounted(async () => {
+    const { data } = await FlowBuilderService.getPurposes();
+    purposeOptions.value = data.data;
+});
+
+watch(() => store.currentFlow, (f) => {
+    if (f) {
+        flowName.value = f.name;
+        flowDescription.value = f.description || '';
+        flowPurpose.value = f.purpose || 'general';
+    }
+}, { immediate: true });
+
+watch(() => props.node, (n) => {
+    if (n) nodeLabel.value = n.data.label || '';
+}, { immediate: true });
+
+const canDelete = computed(() => {
+    if (!props.node) return false;
+    if (props.node.data.nodeType === 'start') {
+        return store.nodes.filter(n => n.data.nodeType === 'start').length > 1;
+    }
+    return true;
+});
+
+function commitName() { if (flowName.value !== store.currentFlow?.name) store.updateFlowMeta({ name: flowName.value }); }
+function commitDescription() { if (flowDescription.value !== (store.currentFlow?.description || '')) store.updateFlowMeta({ description: flowDescription.value }); }
+function commitPurpose() { if (flowPurpose.value !== store.currentFlow?.purpose) store.updateFlowMeta({ purpose: flowPurpose.value }); }
+function commitLabel() { if (props.node && nodeLabel.value !== props.node.data.label) store.updateNodeLabel(props.node.id, nodeLabel.value); }
+function onDelete() { if (props.node && confirm('¿Eliminar este nodo?')) store.removeNode(props.node.id); }
+function onPayloadUpdate(newPayload) { if (props.node) store.updateNodePayload(props.node.id, newPayload); }
+</script>
+```
+
+---
+
+## Fase 4 — UI de triggers
+
+### 4.1 — Backend: endpoints CRUD
+
+Agrega a `FlowBuilderController.php`:
+
+```php
+use App\Models\Flow\FlowTrigger;
+
+public function triggersIndex(Flow $flow): JsonResponse
+{
+    return response()->json([
+        'data' => FlowTriggerResource::collection($flow->triggers()->orderBy('priority')->get()),
+    ]);
+}
+
+public function triggersStore(Request $request, Flow $flow): JsonResponse
+{
+    $validated = $request->validate([
+        'trigger_type' => 'required|in:keyword,first_contact,manual,after_flow,webhook',
+        'trigger_data' => 'nullable|array',
+        'priority' => 'nullable|integer|min:1|max:9999',
+        'is_active' => 'nullable|boolean',
+    ]);
+    $trigger = $flow->triggers()->create([
+        'trigger_type' => $validated['trigger_type'],
+        'trigger_data' => $validated['trigger_data'] ?? null,
+        'priority' => $validated['priority'] ?? 100,
+        'is_active' => $validated['is_active'] ?? true,
+    ]);
+    return (new FlowTriggerResource($trigger))->response()->setStatusCode(201);
+}
+
+public function triggersUpdate(Request $request, FlowTrigger $trigger): JsonResponse
+{
+    $validated = $request->validate([
+        'trigger_type' => 'sometimes|in:keyword,first_contact,manual,after_flow,webhook',
+        'trigger_data' => 'nullable|array',
+        'priority' => 'nullable|integer|min:1|max:9999',
+        'is_active' => 'nullable|boolean',
+    ]);
+    $trigger->update($validated);
+    return (new FlowTriggerResource($trigger->fresh()))->response();
+}
+
+public function triggersDestroy(FlowTrigger $trigger): JsonResponse
+{
+    $trigger->delete();
+    return response()->json(['message' => 'Trigger eliminado']);
+}
+```
+
+Y en `RoutesFlowBuilder.php`:
+
+```php
+Route::get('/flows/{flow}/triggers', [FlowBuilderController::class, 'triggersIndex']);
+Route::post('/flows/{flow}/triggers', [FlowBuilderController::class, 'triggersStore']);
+Route::put('/triggers/{trigger}', [FlowBuilderController::class, 'triggersUpdate']);
+Route::delete('/triggers/{trigger}', [FlowBuilderController::class, 'triggersDestroy']);
+```
+
+### 4.2 — Frontend service
+
+Agrega a `FlowBuilderService.js`:
+
+```javascript
+listTriggers(flowId) { return axios.get(`${BASE}/flows/${flowId}/triggers`); },
+createTrigger(flowId, data) { return axios.post(`${BASE}/flows/${flowId}/triggers`, data); },
+updateTrigger(triggerId, data) { return axios.put(`${BASE}/triggers/${triggerId}`, data); },
+deleteTrigger(triggerId) { return axios.delete(`${BASE}/triggers/${triggerId}`); },
+```
+
+### 4.3 — `TriggersDialog.vue`
+
+Crea `Frontend/src/components/FlowBuilder/properties/TriggersDialog.vue`:
+
+```vue
+<template>
+  <v-dialog :model-value="modelValue" @update:model-value="$emit('update:modelValue', $event)"
+            max-width="700">
+    <v-card>
+      <v-card-title class="d-flex align-center">
+        <v-icon icon="mdi-flash" class="mr-2" />
+        Triggers del flujo
+        <v-spacer />
+        <v-btn icon="mdi-close" variant="text" @click="$emit('update:modelValue', false)" />
+      </v-card-title>
+
+      <v-card-text>
+        <p class="text-body-2 mb-3">
+          Los triggers definen <strong>cuándo</strong> se dispara este flujo.
+          Sin triggers activos, el flujo solo se puede disparar manualmente.
+        </p>
+
+        <div v-if="loading" class="text-center pa-6">
+          <v-progress-circular indeterminate />
+        </div>
+
+        <div v-else>
+          <v-list v-if="triggers.length">
+            <v-list-item v-for="t in triggers" :key="t.id" class="trigger-item mb-2">
+              <template #prepend>
+                <v-icon :icon="iconFor(t.trigger_type)" :color="t.is_active ? 'success' : 'grey'" />
+              </template>
+              <v-list-item-title>{{ titleFor(t) }}</v-list-item-title>
+              <v-list-item-subtitle>{{ subtitleFor(t) }}</v-list-item-subtitle>
+              <template #append>
+                <v-switch :model-value="t.is_active" hide-details density="compact" color="success"
+                          @update:model-value="toggleActive(t, $event)" />
+                <v-btn icon="mdi-pencil" size="small" variant="text" @click="openEdit(t)" />
+                <v-btn icon="mdi-delete" size="small" variant="text" color="error" @click="confirmDelete(t)" />
+              </template>
+            </v-list-item>
+          </v-list>
+          <v-alert v-else type="info" variant="tonal">
+            Este flujo aún no tiene triggers.
+          </v-alert>
+        </div>
+      </v-card-text>
+
+      <v-divider />
+
+      <v-card-actions>
+        <v-btn prepend-icon="mdi-plus" color="primary" @click="openCreate">
+          Agregar trigger
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+
+    <v-dialog v-model="editDialog" max-width="500">
+      <v-card>
+        <v-card-title>{{ editing.id ? 'Editar trigger' : 'Nuevo trigger' }}</v-card-title>
+        <v-card-text>
+          <v-select v-model="editing.trigger_type" :items="typeOptions"
+                    item-title="label" item-value="value"
+                    label="Tipo de trigger" density="compact" variant="outlined" />
+
+          <v-textarea v-if="editing.trigger_type === 'keyword'"
+                      v-model="keywordsText"
+                      label="Palabras clave (una por línea)"
+                      hint='Ej: "hola", "info", "precio". Dispara al detectar cualquiera.'
+                      persistent-hint
+                      rows="4" density="compact" variant="outlined" class="mt-2" />
+
+          <v-alert v-else-if="editing.trigger_type === 'first_contact'"
+                   type="info" variant="tonal" density="compact" class="mt-2">
+            Se dispara la primera vez que un contacto escribe.
+          </v-alert>
+
+          <v-alert v-else-if="editing.trigger_type === 'manual'"
+                   type="info" variant="tonal" density="compact" class="mt-2">
+            Solo se dispara cuando un agente lo inicia desde el chat.
+          </v-alert>
+
+          <v-text-field v-model.number="editing.priority"
+                        label="Prioridad (menor = mayor prioridad)"
+                        type="number" min="1" max="9999"
+                        hint="Si varios triggers matchean, gana el de menor número."
+                        persistent-hint
+                        density="compact" variant="outlined" class="mt-3" />
+
+          <v-switch v-model="editing.is_active" label="Activo" color="success" density="compact" />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="editDialog = false">Cancelar</v-btn>
+          <v-btn color="primary" :loading="saving" @click="save">Guardar</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+  </v-dialog>
+</template>
+
+<script setup>
+import { ref, reactive, watch } from 'vue';
+import FlowBuilderService from '@/services/FlowBuilder/FlowBuilderService';
+
+const props = defineProps({ modelValue: Boolean, flowId: Number });
+const emit = defineEmits(['update:modelValue']);
+
+const triggers = ref([]);
+const loading = ref(false);
+const editDialog = ref(false);
+const saving = ref(false);
+const editing = reactive({ id: null, trigger_type: 'keyword', trigger_data: null, priority: 100, is_active: true });
+const keywordsText = ref('');
+
+const typeOptions = [
+    { value: 'keyword', label: '🔤 Palabra clave' },
+    { value: 'first_contact', label: '👋 Primer contacto' },
+    { value: 'manual', label: '🖱️ Manual (desde chat)' },
+];
+
+watch(() => props.modelValue, async (open) => {
+    if (open && props.flowId) await load();
+});
+
+async function load() {
+    loading.value = true;
+    try {
+        const { data } = await FlowBuilderService.listTriggers(props.flowId);
+        triggers.value = data.data || [];
+    } finally { loading.value = false; }
+}
+
+function iconFor(type) {
+    return { keyword: 'mdi-text-search', first_contact: 'mdi-account-plus', manual: 'mdi-cursor-default-click' }[type] || 'mdi-flash';
+}
+function titleFor(t) {
+    return { keyword: 'Palabra clave', first_contact: 'Primer contacto', manual: 'Disparo manual' }[t.trigger_type] || t.trigger_type;
+}
+function subtitleFor(t) {
+    if (t.trigger_type === 'keyword') {
+        const kws = t.trigger_data?.keywords || [];
+        return kws.length ? kws.join(', ') : 'sin palabras configuradas';
+    }
+    return `Prioridad ${t.priority}`;
+}
+
+function openCreate() {
+    Object.assign(editing, { id: null, trigger_type: 'keyword', trigger_data: null, priority: 100, is_active: true });
+    keywordsText.value = '';
+    editDialog.value = true;
+}
+function openEdit(t) {
+    Object.assign(editing, { ...t });
+    keywordsText.value = (t.trigger_data?.keywords || []).join('\n');
+    editDialog.value = true;
+}
+async function save() {
+    saving.value = true;
+    try {
+        const payload = {
+            trigger_type: editing.trigger_type,
+            priority: editing.priority,
+            is_active: editing.is_active,
+            trigger_data: editing.trigger_type === 'keyword'
+                ? { keywords: keywordsText.value.split('\n').map(s => s.trim()).filter(Boolean) }
+                : null,
+        };
+        if (editing.id) await FlowBuilderService.updateTrigger(editing.id, payload);
+        else await FlowBuilderService.createTrigger(props.flowId, payload);
+        editDialog.value = false;
+        await load();
+    } finally { saving.value = false; }
+}
+async function toggleActive(t, value) {
+    await FlowBuilderService.updateTrigger(t.id, { is_active: value });
+    await load();
+}
+async function confirmDelete(t) {
+    if (!confirm(`¿Eliminar trigger "${titleFor(t)}"?`)) return;
+    await FlowBuilderService.deleteTrigger(t.id);
+    await load();
+}
+</script>
+
+<style scoped>
+.trigger-item { border: 1px solid #e5e7eb; border-radius: 8px; }
+</style>
+```
+
+---
+
+## Fase 5 — Verificación
+
+### Backend
+
+```bash
+cd Backend
+php artisan route:list | grep -E "flow-builder|triggers"
+# Esperado: 12 rutas
+```
+
+### Frontend
+
+1. `npm run dev`
+2. Abre `/admin/flow-builder/<id>/editor`
+3. Arrastra uno de cada categoría y verifica el formulario apropiado en el panel derecho:
+   - `Inicio` → alert
+   - `Texto` → textarea + chips de variables
+   - `Imagen` → URL + preview + caption
+   - `Botones` → body + repeater con counter 20/20
+   - `Lista` → body + repeater anidado
+   - `Condición` → selects + etiquetas yes/no
+   - `Selector de artículo` → almacén select (carga o cae a texto)
+   - Resto: campos sin error
+4. **Modal de triggers:** click "Configurar triggers" → modal → "Agregar trigger" → keyword con 2 keywords → guardar → aparece
+5. **Toggle active**: switch persiste tras refresh
+
+### End-to-end (si WhatsApp disponible)
+
+1. Flujo: `Inicio → Texto ("Bienvenida") → Botones (Sí/No) → 2 ramas de Texto`
+2. Configura botones con id `opt_si`/`opt_no`
+3. Conecta el botón al texto de cada rama (limitación P7: handles no-granulares, ver nota abajo)
+4. Trigger keyword "hola", activa el flujo
+5. WhatsApp: "hola" → recibes bienvenida + botones → click Sí → recibes texto rama Sí
+
+> **Limitación conocida P7:** los handles por botón aún no son granulares (un solo handle de salida). La condicional por botón se hace con un nodo `condition` que evalúe `{{context.last_input_id}}`. Mejora futura.
+
+---
+
+## Salida final esperada
+
+```
+✅ Prompt 7 completado
+
+Componentes shared (5): PayloadJsonFallback, VariableHelper, ButtonsRepeater,
+  ListSectionsRepeater, MicrosipResourceSelect
+
+Formularios (26):
+- Core (14): Empty, End, TextMessage, WaitInput, MediaWithCaption, Audio, Delay,
+  InteractiveButtons, InteractiveList, Condition, AiMessage, AiCollect, AiClassify, Survey
+- Microsip (12): ArticuloPicker, BuscarArticulo, MostrarArticulo, AgregarCarrito,
+  ShowCart, IdentificarCliente, ConsultaSaldo, CheckStock, CrearPedido, CrearRemision,
+  CrearFactura, VentaMostrador
+
+NodePropertiesPanel.vue reescrito como dispatcher: 27 tipos mapeados
+
+UI de triggers:
+- Backend: 4 endpoints + FlowTriggerResource
+- Frontend: TriggersDialog.vue accesible desde "Configurar triggers"
+
+Verificación visual: 27/27 formularios renderean sin error
+Verificación con puente caído: MicrosipResourceSelect cae a input texto ✓
+Verificación end-to-end: [sí/no/n/a]
+
+Pendientes:
+- Handles dinámicos por botón/row (mejora UX)
+- Prompt 5: handlers Microsip
+- Prompt 8: simulador + AI generator
+- Prompt 9: widget web chat
+```

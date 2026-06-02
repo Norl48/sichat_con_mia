@@ -1,0 +1,1 @@
+import{W as e}from"./index-DVBl4zJh.js";const p={getAll(){return e.get("/grupos")},post(r){return e.post("/grupos",r)},put(r,t){return e.put(`/grupos/${r}`,t)},delete(r){return e.delete(`/grupos/${r}`)}};export{p as G};

@@ -1,0 +1,1 @@
+const t=[e=>!e&&e==null?"Este campo es requerido":!0],n=e=>[r=>!r||r.length<=e?!0:"La longitud no puede superar los "+e+" caracteres"],o=[e=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)||"Introduce un email válido"],s=[e=>/^\d{10}$/.test(e)||"Introduce un número de teléfono válido de 10 dígitos"];export{o as e,n as m,s as p,t as r};

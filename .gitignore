@@ -1,0 +1,7 @@
+# Paquetes/artefactos de deploy: nunca se versionan (pesan mucho).
+*.zip
+
+# Archivos de entorno (secretos).
+.env
+.env.backup
+.env.production

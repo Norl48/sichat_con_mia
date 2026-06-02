@@ -1,0 +1,1 @@
+import{W as o}from"./index-DVBl4zJh.js";const t={buscarArticulos(r){return o.post("/microsip/articulos",r)},enviarArticulos(r){return o.post("/send-articulos",r)},enviarCarrito(r){return o.post("/cart-orders/enviar",r)}};export{t as A};

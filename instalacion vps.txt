@@ -1,0 +1,69 @@
+Datos que necesito (córrelos por SSH y me los pasas)
+
+# 1. Ruta del proyecto y dónde está el docroot actual del dominio
+grep -ri "DocumentRoot" /etc/apache2/sites-enabled/
+
+# 2. Confirmar dónde vive Backend/ respecto al docroot
+ls -la /var/www/   # o la ruta que salga arriba
+El punto clave: hoy Backend/ está dentro del docroot del dominio raíz; por eso /Backend/.env se ve. La solución definitiva no es solo crear el subdominio, sino dejar Backend/ fuera del alcance del dominio raíz.
+
+Arquitectura final
+
+/var/www/sichat/
+├── frontend/   (dist del Vue)   ← docroot de  sichat.aplicacionesng.com.mx
+└── Backend/    (Laravel)        ← docroot de  api.sichat... apunta a Backend/public
+Backend/ queda hermano, no hijo, del docroot del frontend → la raíz ya no puede tocar el .env.
+
+Paso 1 — DNS
+En tu proveedor DNS, crea un registro A: api.sichat.aplicacionesng.com.mx → la misma IP del VPS.
+
+Paso 2 — VirtualHost del API (Apache)
+Crea /etc/apache2/sites-available/api-sichat.conf:
+
+
+<VirtualHost *:80>
+    ServerName api.sichat.aplicacionesng.com.mx
+    DocumentRoot /var/www/sichat/Backend/public
+
+    <Directory /var/www/sichat/Backend/public>
+        AllowOverride All
+        Require all granted
+    </Directory>
+
+    ErrorLog ${APACHE_LOG_DIR}/api-sichat-error.log
+    CustomLog ${APACHE_LOG_DIR}/api-sichat-access.log combined
+</VirtualHost>
+
+sudo a2ensite api-sichat.conf
+sudo a2enmod rewrite
+sudo systemctl reload apache2
+Paso 3 — Certificado SSL del subdominio
+
+sudo certbot --apache -d api.sichat.aplicacionesng.com.mx
+Paso 4 — Asegurar el dominio raíz (mover Backend fuera del docroot)
+Cambia el docroot del vhost raíz para que apunte solo al frontend (/var/www/sichat/frontend), no a la carpeta que contiene Backend/. Así /Backend/.env deja de existir desde la raíz. (Con los datos del Paso 0 te doy el sed/edición exacta.)
+
+Paso 5 — .env del backend
+
+APP_URL=https://api.sichat.aplicacionesng.com.mx
+APP_ENV=production
+APP_DEBUG=false
+Paso 6 — Recompilar el frontend
+En Frontend/src/env.js:
+
+
+const BASE_URL = 'https://api.sichat.aplicacionesng.com.mx/'
+
+cd Frontend && npm run build
+# subir dist/ a /var/www/sichat/frontend/
+Paso 7 — Webhook en Meta (¡URL nueva y limpia!)
+
+https://api.sichat.aplicacionesng.com.mx/webhook
+Verificar y guardar + suscribir messages.
+
+Paso 8 — Rotar secretos
+Sigue en pie lo de antes: el .env estuvo expuesto. Rota WhatsApp token, Pusher, SerpAPI, etc. (y con cuidado APP_KEY/JWT_KEY).
+
+⚠️ Mientras haces todo esto, pon el .htaccess de emergencia (RedirectMatch 403 ^/Backend/(?!public/)) ya, para que el .env deje de filtrarse durante la migración.
+
+Pásame la salida de los comandos del Paso 0 y te doy los comandos exactos (rutas reales, edición del vhost raíz) sin marcadores. ¿Tienes acceso root/sudo por SSH?

@@ -1,0 +1,17 @@
+{
+    "BEIS-GTE-A2000G4-WIL": {
+        "nombre": "Guante de Baseball izq. A2000 G4 Wilson",
+        "precio": 2000
+    },
+    "GOLF-GTE-DFELIT-NIK": {
+        "precio": 17,
+        "nombre": "Guante para Golf Dri-Fit Elite Nike"
+    },
+    "604722005130": {
+        "precio": 0
+    },
+    "MAQ-BIC-ARI-KIT": {
+        "nombre": "Bicicleta estacionaria Ariane Kitres",
+        "precio": 950
+    }
+}

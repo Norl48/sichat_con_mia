@@ -1,0 +1,34 @@
+sudo mkdir -p /var/www/cobranza.asesoriasdecuauhtemoc.com
+
+sudo chown -R $USER:$USER /var/www/cobranza.asesoriasdecuauhtemoc.com
+sudo chmod -R 755 /var/www/cobranza.asesoriasdecuauhtemoc.com
+
+echo "<h1>¡Funciona cobranza.asesoriasdecuauhtemoc.com!</h1>" | sudo tee /var/www/cobranza.asesoriasdecuauhtemoc.com/index.html
+
+sudo nano /etc/apache2/sites-available/cobranza.asesoriasdecuauhtemoc.com.conf
+
+<VirtualHost *:80>
+    ServerName cobranza.asesoriasdecuauhtemoc.com
+    DocumentRoot /var/www/cobranza.asesoriasdecuauhtemoc.com
+
+    <Directory /var/www/cobranza.asesoriasdecuauhtemoc.com>
+        Options Indexes FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+
+    ErrorLog ${APACHE_LOG_DIR}/subdominio-error.log
+    CustomLog ${APACHE_LOG_DIR}/subdominio-access.log combined
+RewriteEngine on
+RewriteCond %{SERVER_NAME} =cobranza.asesoriasdecuauhtemoc.com
+RewriteRule ^ https://%{SERVER_NAME}%{REQUEST_URI} [END,NE,R=permanent]
+</VirtualHost>
+
+sudo a2ensite cobranza.asesoriasdecuauhtemoc.com.conf
+
+sudo apache2ctl configtest
+sudo systemctl reload apache2
+
+
+sudo apt install certbot python3-certbot-apache -y
+sudo certbot --apache -d cobranza.asesoriasdecuauhtemoc.com -d www.cobranza.asesoriasdecuauhtemoc.com

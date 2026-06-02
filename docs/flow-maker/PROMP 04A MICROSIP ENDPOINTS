@@ -1,0 +1,708 @@
+# PROMPT 4a — Endpoints faltantes en `Backend_microsip` para alimentar el FlowMaker
+
+> **Cómo usar:** Sesión NUEVA de Claude Code en VSCode. Workspace: `Sichat-vue/Backend_microsip` (o trabaja con paths relativos a esa carpeta desde el monorepo). Pega este archivo completo.
+
+---
+
+## Pre-requisitos
+
+- ✅ `Backend_microsip` está corriendo y conecta a Firebird (Microsip está instalado en el equipo de desarrollo o accesible por red)
+- ✅ Los endpoints existentes (`/articulos`, `/almacenes`, `/clientes`, `/folios_venta`, etc.) funcionan
+- ✅ Conoces el método de autenticación que usa `Backend` para hablar con `Backend_microsip` (lo identificó el `00-analisis.md` §3)
+- ✅ Tienes el DDL completo de las tablas: `ARTICULOS`, `GRUPOS_LINEAS`, `LINEAS_ARTICULOS`, `CLAVES_ARTICULOS`, `PRECIOS_ARTICULOS`, `PRECIOS_EMPRESA`, `IMPUESTOS`, `JUEGOS_DET` (lo entregaste en el dump `metadatoartsmicrosip.sql`)
+
+Si falta cualquiera de los anteriores, detente y reporta.
+
+---
+
+## Contexto
+
+`Backend_microsip` es el puente local que vive junto a la instalación de Microsip del cliente y le pega directo a la BD Firebird. Hoy expone catálogo simple, pero le faltan **9 endpoints** que el bot necesita para:
+
+1. Cachear la jerarquía Grupos de Líneas → Líneas → Artículos (sync incremental con `FECHA_HORA_ULT_MODIF`)
+2. Cachear las claves/SKUs (`CLAVES_ARTICULOS`) para búsqueda por código de barras
+3. Cachear las listas de precios disponibles (`PRECIOS_EMPRESA`) y el precio "Precio de Lista" (`ID_INTERNO='L'`) para mostrar precios indicativos
+4. Cotizar precios reales por cliente invocando el SP `GET_PRECIO_ARTCLI`
+5. Calcular precio con impuestos invocando el SP `PRECIO_CON_IMPTO_SI`
+6. Identificar clientes por teléfono buscando en `CLIENTES.TELEFONO1/TELEFONO2/CELULAR`
+
+**Principio rector:** estos endpoints son **read-only**, no escriben en Microsip. La escritura (crear pedido, remisión, factura) viene en Ola 2. Por ahora solo consultamos.
+
+**Otro principio importante:** estos endpoints **devuelven incluso registros ocultos / suspendidos** cuando el cliente pasa `modified_since`. Razón: el sync incremental necesita saber **qué se ocultó** para poder marcar el cache como oculto. El filtrado de visibilidad lo hace `Backend` al servir el bot, no `Backend_microsip`. Para los endpoints "de consumo en vivo" (precio, identificación de cliente) sí aplican filtros estándar.
+
+---
+
+## REGLAS CRÍTICAS
+
+### Lo que SÍ haces
+
+✅ Lees primero `Backend_microsip/app/Http/Controllers/ArticulosController.php` y `MicrosipController.php` para **respetar el patrón existente**: cómo se autentica, cómo se valida input, cómo se devuelve JSON, cómo se manejan errores Firebird.
+✅ Reusas el `LoginController` / middleware de auth que ya existe entre `Backend` y `Backend_microsip`.
+✅ Usas el driver `firebird` configurado en `config/database.php` — nada de queries crudas a otro driver.
+✅ Para invocar Stored Procedures de Firebird usas `DB::connection('firebird')->select('SELECT * FROM SP_NAME(?, ?)', [...])` — Firebird permite SP "selectables" así.
+✅ Validas input con Form Requests o `$request->validate(...)` siguiendo el patrón del proyecto.
+✅ Logueas cada query con tiempo de ejecución cuando dure más de 500ms (`Log::warning`).
+
+### Lo que NO haces
+
+❌ **No escribas a Microsip.** Ningún INSERT/UPDATE/DELETE. Si te ves armando un INSERT, detente.
+❌ **No modifiques tablas de Firebird.** Nada de DDL en la BD del cliente.
+❌ **No reescribas los endpoints existentes** (`/articulos` existente, `/almacenes`, etc.). Si necesitas extender uno, crea un endpoint nuevo (`/articulos/sync`) para no romper consumidores actuales.
+❌ **No instales paquetes nuevos** salvo que el `composer.json` ya los tenga.
+❌ **No metas auth nueva.** Reusa la que existe entre los dos backends.
+❌ **No corras migraciones en Firebird.** Si algo no se puede sin DDL, detente y reporta — no improvises.
+
+---
+
+## Fase 0 — Pre-flight (lectura del código existente)
+
+Lee y entiende, antes de generar nada:
+
+1. `Backend_microsip/routes/api.php` — ver todas las rutas actuales
+2. `Backend_microsip/app/Http/Controllers/ArticulosController.php` completo — es el patrón de referencia
+3. `Backend_microsip/app/Http/Controllers/MicrosipController.php` completo
+4. `Backend_microsip/app/Http/Controllers/LoginController.php` — entender el método de auth
+5. `Backend_microsip/app/Http/Middleware/` — listar todos, leer los relacionados a auth
+6. `Backend_microsip/config/database.php` — confirmar el nombre de la conexión Firebird
+
+Producir mental un inventario de:
+
+- **Cómo autenticarse**: ¿token Bearer? ¿API key en header? ¿IP whitelist? Lo que sea, reusar.
+- **Forma estándar de la respuesta JSON**: ¿`{data, count}`? ¿`{success, data}`? ¿array crudo? — copiar.
+- **Forma estándar de error**: ¿`{error, message}`? ¿`abort(404)`? — copiar.
+- **Cómo se nombran las rutas y métodos del controller**: snake_case en URL, camelCase en métodos, etc.
+
+Si encuentras divergencia entre controllers existentes (no hay un patrón claro), elige el más reciente como modelo y anótalo en el reporte final.
+
+---
+
+## Fase 1 — Verificación de columnas reales de `CLIENTES`
+
+El dump que tienes cubre artículos pero **NO `CLIENTES`**. Para el endpoint `GET /clientes/buscar` necesitamos saber los nombres exactos de las columnas de teléfono.
+
+Antes de implementar ese endpoint, ejecuta esta query de introspección contra Firebird:
+
+```sql
+SELECT
+  RDB$FIELD_NAME AS COLUMN_NAME
+FROM RDB$RELATION_FIELDS
+WHERE RDB$RELATION_NAME = 'CLIENTES'
+  AND RDB$FIELD_NAME CONTAINING 'TEL'
+   OR RDB$FIELD_NAME CONTAINING 'CEL'
+   OR RDB$FIELD_NAME CONTAINING 'RFC'
+   OR RDB$FIELD_NAME CONTAINING 'NOMBRE'
+   OR RDB$FIELD_NAME CONTAINING 'EMAIL'
+ORDER BY RDB$FIELD_POSITION;
+```
+
+Hazlo así desde un controller temporal o con `tinker`:
+
+```php
+\DB::connection('firebird')->select("
+    SELECT TRIM(RDB\$FIELD_NAME) AS column_name
+    FROM RDB\$RELATION_FIELDS
+    WHERE RDB\$RELATION_NAME = 'CLIENTES'
+    ORDER BY RDB\$FIELD_POSITION
+");
+```
+
+**Anota los nombres reales** en una lista que vas a usar en Fase 2.9. Esperados (pero confirma):
+
+- `CLIENTE_ID` (PK)
+- `NOMBRE`
+- `RFC`
+- `TELEFONO1`, `TELEFONO2` (o `TELEFONO`)
+- `CELULAR`
+- `EMAIL1` o `EMAIL`
+
+Si los nombres difieren significativamente, **adapta** el query del endpoint pero **reporta** los nombres reales en la salida final.
+
+---
+
+## Fase 2 — Crear los 9 endpoints
+
+Crea **un único controller nuevo**: `Backend_microsip/app/Http/Controllers/BotCatalogoController.php`. Ahí van los 9 endpoints. Razón de tenerlos juntos: comparten patrón (read-only, sync-oriented, alimentan al bot) y es fácil aplicar auth de grupo después.
+
+Si ya existe un controller con propósito similar, **úsalo** en vez de crear nuevo — pero si no aplica claramente, mejor uno nuevo.
+
+Estructura del controller:
+
+```php
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+class BotCatalogoController extends Controller
+{
+    private const FIREBIRD_CONN = 'firebird';
+    private const SLOW_QUERY_MS = 500;
+
+    public function gruposLineas(Request $request) { /* ... */ }
+    public function lineasArticulos(Request $request) { /* ... */ }
+    public function articulosSync(Request $request) { /* ... */ }
+    public function clavesArticulos(Request $request) { /* ... */ }
+    public function preciosEmpresa(Request $request) { /* ... */ }
+    public function precioArticuloCliente(Request $request) { /* ... */ }
+    public function precioConImpuestos(Request $request) { /* ... */ }
+    public function precioLista(Request $request) { /* ... */ }
+    public function clientesBuscar(Request $request) { /* ... */ }
+
+    // Helpers privados
+    private function executeQuery(string $sql, array $bindings = []): array { /* ... */ }
+    private function jsonResponse(array $data, ?string $modifiedSince = null, ?float $tookMs = null) { /* ... */ }
+    private function errorResponse(string $code, string $message, int $status = 400) { /* ... */ }
+}
+```
+
+### 2.1 — `GET /bot/grupos_lineas`
+
+**Query parameters:**
+- `modified_since` (opcional, formato `YYYY-MM-DD HH:mm:ss`): trae solo los modificados después de esa fecha. Sin él, devuelve todos.
+
+**Query Firebird:**
+```sql
+SELECT
+  GRUPO_LINEA_ID,
+  TRIM(NOMBRE) AS NOMBRE,
+  ES_PREDET,
+  OCULTO,
+  FECHA_HORA_ULT_MODIF
+FROM GRUPOS_LINEAS
+WHERE (CAST(? AS TIMESTAMP) IS NULL OR FECHA_HORA_ULT_MODIF > CAST(? AS TIMESTAMP))
+ORDER BY COALESCE(FECHA_HORA_ULT_MODIF, FECHA_HORA_CREACION), GRUPO_LINEA_ID
+```
+
+**Bindings:** `[$modifiedSince, $modifiedSince]` — Firebird necesita el cast explícito y bindings duplicados porque el parser de PDO no permite reusar el mismo parámetro nombrado en algunas combinaciones.
+
+**Response:**
+```json
+{
+  "data": [
+    {
+      "grupo_linea_id": 1,
+      "nombre": "FERRETERIA",
+      "es_predet": "N",
+      "oculto": "N",
+      "fecha_hora_ult_modif": "2024-08-15 14:32:11"
+    }
+  ],
+  "count": 1,
+  "took_ms": 23.4,
+  "modified_since": "2024-08-01 00:00:00"
+}
+```
+
+**Importante:** Firebird devuelve los CHAR(1) `'S'`/`'N'` como strings. **No los conviertas a boolean aquí** — el cliente del lado Sichat los normaliza. Mantener fidelidad al dato Firebird.
+
+### 2.2 — `GET /bot/lineas_articulos`
+
+**Query params:** `grupo_id` (opcional), `modified_since` (opcional).
+
+**Query:**
+```sql
+SELECT
+  LINEA_ARTICULO_ID,
+  TRIM(NOMBRE) AS NOMBRE,
+  GRUPO_LINEA_ID,
+  ES_PREDET,
+  OCULTO,
+  FECHA_HORA_ULT_MODIF
+FROM LINEAS_ARTICULOS
+WHERE (CAST(? AS INTEGER) IS NULL OR GRUPO_LINEA_ID = CAST(? AS INTEGER))
+  AND (CAST(? AS TIMESTAMP) IS NULL OR FECHA_HORA_ULT_MODIF > CAST(? AS TIMESTAMP))
+ORDER BY COALESCE(FECHA_HORA_ULT_MODIF, FECHA_HORA_CREACION), LINEA_ARTICULO_ID
+```
+
+**Bindings:** `[$grupoId, $grupoId, $modifiedSince, $modifiedSince]`.
+
+### 2.3 — `GET /bot/articulos_sync`
+
+> Endpoint NUEVO (no toques el `/articulos` existente que usa otro patrón).
+
+**Query params:**
+- `linea_id` (opcional)
+- `estatus` (opcional, default sin filtro — porque sync trae todos los estatus)
+- `modified_since` (opcional)
+- `limit` (opcional, default 1000) — para paginar catálogos grandes
+- `offset` (opcional, default 0)
+
+**Query:**
+```sql
+SELECT FIRST :limit SKIP :offset
+  ARTICULO_ID,
+  TRIM(NOMBRE) AS NOMBRE,
+  LINEA_ARTICULO_ID,
+  UNIDAD_VENTA,
+  ESTATUS,
+  NOTAS_VENTAS,
+  IMPRIMIR_NOTAS_VENTAS,
+  ES_PRECIO_VARIABLE,
+  ES_ALMACENABLE,
+  ES_JUEGO,
+  SEGUIMIENTO,
+  FECHA_HORA_ULT_MODIF
+FROM ARTICULOS
+WHERE (CAST(? AS INTEGER) IS NULL OR LINEA_ARTICULO_ID = CAST(? AS INTEGER))
+  AND (CAST(? AS CHAR(1)) IS NULL OR ESTATUS = CAST(? AS CHAR(1)))
+  AND (CAST(? AS TIMESTAMP) IS NULL OR FECHA_HORA_ULT_MODIF > CAST(? AS TIMESTAMP))
+ORDER BY COALESCE(FECHA_HORA_ULT_MODIF, FECHA_HORA_CREACION), ARTICULO_ID
+```
+
+**Importante:** Firebird usa `FIRST n SKIP m` para LIMIT/OFFSET (sintaxis propia, no es ANSI). El binding de `:limit` y `:offset` puede dar problemas porque Firebird los espera como literales. Si truena, **interpola** los valores enteros directamente en el SQL (ya validados como integers — no es SQL injection si validas que sean int):
+
+```php
+$limit = (int) $request->input('limit', 1000);
+$offset = (int) $request->input('offset', 0);
+$sql = "SELECT FIRST {$limit} SKIP {$offset} ...";
+```
+
+**Notas en `NOTAS_VENTAS` (tipo MEMO/BLOB)**: Firebird devuelve estos como recurso/stream en algunas versiones del driver. **Convertir a string** antes de meterlo al JSON:
+
+```php
+if (is_resource($row->NOTAS_VENTAS)) {
+    $row->NOTAS_VENTAS = stream_get_contents($row->NOTAS_VENTAS);
+}
+```
+
+Esto puede aplicar también a otros campos MEMO — implementa un helper que recorra el row y normalice cualquier resource a string.
+
+### 2.4 — `GET /bot/claves_articulos`
+
+**Query params:**
+- `articulo_id` (opcional)
+- `clave` (opcional, búsqueda exacta)
+- `articulo_ids` (opcional, lista separada por comas — para sync masivo después de traer artículos)
+
+**Query:**
+```sql
+SELECT
+  CLAVE_ARTICULO_ID,
+  TRIM(CLAVE_ARTICULO) AS CLAVE_ARTICULO,
+  ARTICULO_ID,
+  ROL_CLAVE_ART_ID,
+  CONTENIDO_EMPAQUE
+FROM CLAVES_ARTICULOS
+WHERE (CAST(? AS INTEGER) IS NULL OR ARTICULO_ID = CAST(? AS INTEGER))
+  AND (CAST(? AS VARCHAR(60)) IS NULL OR CLAVE_ARTICULO = CAST(? AS VARCHAR(60)))
+```
+
+Para `articulo_ids` (lista), construir el `IN (?, ?, ?)` dinámicamente con bindings:
+
+```php
+if ($request->filled('articulo_ids')) {
+    $ids = array_filter(array_map('intval', explode(',', $request->input('articulo_ids'))));
+    if (!empty($ids)) {
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $sql .= " AND ARTICULO_ID IN ({$placeholders})";
+        $bindings = array_merge($bindings, $ids);
+    }
+}
+```
+
+> **Nota crítica:** `CLAVES_ARTICULOS` no tiene `FECHA_HORA_ULT_MODIF`. Para sync incremental, el cliente Sichat va a llamar este endpoint pasando `articulo_ids` con los artículos que vinieron modificados desde el último sync. Por eso este endpoint NO acepta `modified_since` directo — lo recibe indirectamente vía los IDs.
+
+### 2.5 — `GET /bot/precios_empresa`
+
+Sin params. Devuelve todas las listas de precios.
+
+```sql
+SELECT
+  PRECIO_EMPRESA_ID,
+  TRIM(NOMBRE) AS NOMBRE,
+  ID_INTERNO,
+  POSICION,
+  FECHA_HORA_ULT_MODIF
+FROM PRECIOS_EMPRESA
+ORDER BY POSICION, PRECIO_EMPRESA_ID
+```
+
+### 2.6 — `GET /bot/precio_articulo_cliente`
+
+Invoca el SP `GET_PRECIO_ARTCLI`.
+
+**Query params (todos requeridos salvo `fecha_venta` y `sucursal_id`):**
+- `cliente_id` (int, requerido)
+- `articulo_id` (int, requerido)
+- `fecha_venta` (date YYYY-MM-DD, default = hoy)
+- `sucursal_id` (int, default = 0)
+
+**Query:**
+```sql
+SELECT
+  PRECIO_UNITARIO,
+  TRIM(NOMBRE_PRECIO) AS NOMBRE_PRECIO,
+  MONEDA_CLIENTE_ID,
+  PRECIO_UNIT_ORIG,
+  MONEDA_PRECIO_ORIG_ID
+FROM GET_PRECIO_ARTCLI(?, ?, ?, ?)
+```
+
+**Bindings:** `[$clienteId, $articuloId, $fechaVenta, $sucursalId]`.
+
+**Response:**
+```json
+{
+  "data": {
+    "precio_unitario": 125.500000,
+    "nombre_precio": "Precio Mayoreo",
+    "moneda_cliente_id": 1,
+    "precio_unit_orig": 125.500000,
+    "moneda_precio_orig_id": 1
+  },
+  "took_ms": 18.2
+}
+```
+
+**Manejo de error específico:** si el SP devuelve `precio_unitario = 0` significa que el artículo no tiene precio para ese cliente. Devolverlo igual como respuesta válida (no es error), pero agregar `"warning": "sin_precio_configurado"` al JSON. El bot del lado Sichat sabe interpretarlo.
+
+### 2.7 — `GET /bot/precio_con_impuestos`
+
+Invoca SP `PRECIO_CON_IMPTO_SI`.
+
+**Query params:**
+- `articulo_id` (int, requerido)
+- `precio` (decimal, requerido) — precio base sin impuestos
+- `operacion` (char, default `'P'`) — 'P' = poner impuestos, 'Q' = quitar
+- `cargar_sun` (char, default `'S'`)
+- `impto_sustituido_id` (int, default 0)
+- `impto_sustituto_id` (int, default 0)
+- `equiv_imptos_id` (int, default 0)
+- `prioridad_reemplazos` (char, default `'N'`)
+- `redondear` (char, default `'N'`)
+- `sucursal_id` (int, default 0)
+- `ret_isr_resico_id` (int, default 0)
+
+**Query:**
+```sql
+SELECT PRECIO FROM PRECIO_CON_IMPTO_SI(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+```
+
+**Bindings:** los 11 parámetros en orden.
+
+### 2.8 — `GET /bot/precio_lista`
+
+**Query params:**
+- `articulo_id` (int, requerido) — o
+- `articulo_ids` (csv, opcional, máx 200) — para batch
+
+**Query (single):**
+```sql
+SELECT
+  pa.ARTICULO_ID,
+  pa.PRECIO,
+  pa.MONEDA_ID,
+  pa.PRECIO_EMPRESA_ID,
+  pa.FECHA_HORA_ULT_MODIF,
+  TRIM(pe.NOMBRE) AS NOMBRE_LISTA
+FROM PRECIOS_ARTICULOS pa
+JOIN PRECIOS_EMPRESA pe ON pa.PRECIO_EMPRESA_ID = pe.PRECIO_EMPRESA_ID
+WHERE pa.ARTICULO_ID = ?
+  AND pe.ID_INTERNO = 'L'
+```
+
+**Para batch:** misma query con `IN (?, ?, ?)`.
+
+> **Razón de usar `ID_INTERNO='L'`:** según el SP `GET_PRECIO_ARTCLI` que ya estudiamos, ID_INTERNO='L' es la lista marcada por Microsip como "Precio de Lista" globalmente. Es el precio público/referencia. Eso es lo que cacheamos para mostrar al cliente no-identificado.
+
+### 2.9 — `GET /bot/clientes/buscar`
+
+**Query params (al menos uno requerido):**
+- `telefono` (string)
+- `rfc` (string)
+
+**Lógica:**
+
+1. **Si llega `telefono`**, normalizarlo del lado PHP antes del query: quitar espacios, guiones, paréntesis, `+`. Quedarse con dígitos puros.
+
+```php
+$telNormalizado = preg_replace('/\D+/', '', $telefono);
+// '614-123-4567' → '6141234567'
+// '+52 614 123 4567' → '5216141234567'
+```
+
+2. Si después de normalizar tiene 10 dígitos, agregar también la versión con `52` al inicio para búsquedas mexicanas.
+
+```php
+$variantes = [$telNormalizado];
+if (strlen($telNormalizado) === 10) {
+    $variantes[] = '52' . $telNormalizado;
+}
+if (strlen($telNormalizado) === 12 && str_starts_with($telNormalizado, '52')) {
+    $variantes[] = substr($telNormalizado, 2);
+}
+```
+
+3. **Query** — usar las columnas reales detectadas en Fase 1. Asumiendo `TELEFONO1`, `TELEFONO2`, `CELULAR`:
+
+```sql
+SELECT
+  CLIENTE_ID,
+  TRIM(NOMBRE) AS NOMBRE,
+  TRIM(RFC) AS RFC,
+  TRIM(TELEFONO1) AS TELEFONO1,
+  TRIM(TELEFONO2) AS TELEFONO2,
+  TRIM(CELULAR) AS CELULAR
+FROM CLIENTES
+WHERE
+  REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(TELEFONO1,''), '-', ''), ' ', ''), '(', ''), ')', ''), '+', '') IN (?, ?)
+  OR REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(TELEFONO2,''), '-', ''), ' ', ''), '(', ''), ')', ''), '+', '') IN (?, ?)
+  OR REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(CELULAR,''), '-', ''), ' ', ''), '(', ''), ')', ''), '+', '') IN (?, ?)
+```
+
+Bindings: `[$v1, $v2, $v1, $v2, $v1, $v2]` donde `$v1` y `$v2` son las variantes normalizadas.
+
+> **Si solo hay 1 variante** (porque no es de 10 ni 12 dígitos), pasa la misma dos veces para que el `IN (?, ?)` no truene.
+
+4. **Para `rfc`**: query simple `WHERE UPPER(TRIM(RFC)) = UPPER(?)`.
+
+**Response:**
+```json
+{
+  "data": [
+    {
+      "cliente_id": 234,
+      "nombre": "JUAN PEREZ",
+      "rfc": "PEPJ800101ABC",
+      "telefono1": "614-123-4567",
+      "telefono2": null,
+      "celular": "521 614 123 4567"
+    }
+  ],
+  "count": 1,
+  "match_type": "telefono"
+}
+```
+
+Si `count > 1` el bot del lado Sichat decide pedir RFC para desambiguar.
+
+**Performance:** este query no usa índice. En BDs grandes (>50K clientes) puede tardar. **Logueo si supera 500ms** con `Log::warning`. Si en producción se vuelve lento, optimizamos con shadow table en Ola siguiente.
+
+---
+
+## Fase 3 — Rutas
+
+Agrega en `Backend_microsip/routes/api.php`:
+
+```php
+use App\Http\Controllers\BotCatalogoController;
+
+// Aplicar el mismo middleware que el resto de endpoints de Microsip
+// (identifica cuál es desde Fase 0)
+Route::middleware([/* el middleware existente */])->prefix('bot')->group(function () {
+    Route::get('/grupos_lineas', [BotCatalogoController::class, 'gruposLineas']);
+    Route::get('/lineas_articulos', [BotCatalogoController::class, 'lineasArticulos']);
+    Route::get('/articulos_sync', [BotCatalogoController::class, 'articulosSync']);
+    Route::get('/claves_articulos', [BotCatalogoController::class, 'clavesArticulos']);
+    Route::get('/precios_empresa', [BotCatalogoController::class, 'preciosEmpresa']);
+    Route::get('/precio_articulo_cliente', [BotCatalogoController::class, 'precioArticuloCliente']);
+    Route::get('/precio_con_impuestos', [BotCatalogoController::class, 'precioConImpuestos']);
+    Route::get('/precio_lista', [BotCatalogoController::class, 'precioLista']);
+    Route::get('/clientes/buscar', [BotCatalogoController::class, 'clientesBuscar']);
+});
+```
+
+---
+
+## Fase 4 — Form Request o validación inline
+
+Para los endpoints con params requeridos (precio_articulo_cliente, precio_con_impuestos, precio_lista, clientes/buscar), validar.
+
+Patrón inline (más simple y consistente con controllers existentes si así está):
+
+```php
+public function precioArticuloCliente(Request $request)
+{
+    $validated = $request->validate([
+        'cliente_id' => 'required|integer|min:1',
+        'articulo_id' => 'required|integer|min:1',
+        'fecha_venta' => 'nullable|date_format:Y-m-d',
+        'sucursal_id' => 'nullable|integer|min:0',
+    ]);
+
+    $fechaVenta = $validated['fecha_venta'] ?? now()->format('Y-m-d');
+    $sucursalId = $validated['sucursal_id'] ?? 0;
+
+    // ... query ...
+}
+```
+
+Si Backend_microsip ya usa Form Requests dedicados, sigue ese patrón. Si no, inline.
+
+---
+
+## Fase 5 — Manejo de errores Firebird
+
+Los errores de Firebird (timeout, conexión perdida, SP que devuelve `EXCEPTION`) deben atraparse y devolverse JSON consistente:
+
+```php
+private function executeQuery(string $sql, array $bindings = []): array
+{
+    $start = microtime(true);
+    try {
+        $rows = DB::connection(self::FIREBIRD_CONN)->select($sql, $bindings);
+        $tookMs = round((microtime(true) - $start) * 1000, 2);
+
+        if ($tookMs > self::SLOW_QUERY_MS) {
+            Log::warning('Bot Microsip slow query', [
+                'sql' => $sql,
+                'took_ms' => $tookMs,
+                'bindings_count' => count($bindings),
+            ]);
+        }
+
+        return [
+            'rows' => array_map([$this, 'normalizeRow'], $rows),
+            'took_ms' => $tookMs,
+        ];
+    } catch (\Throwable $e) {
+        Log::error('Bot Microsip query failed', [
+            'sql' => $sql,
+            'error' => $e->getMessage(),
+        ]);
+        throw $e;
+    }
+}
+
+private function normalizeRow($row): array
+{
+    $arr = (array) $row;
+    foreach ($arr as $key => $value) {
+        // Normalizar BLOBs/MEMOs a string
+        if (is_resource($value)) {
+            $arr[$key] = stream_get_contents($value);
+        }
+        // Lower-case las keys para consistencia (Firebird devuelve UPPER por default)
+        // Solo si el resto del proyecto usa lowercase. Confirmar en Fase 0.
+    }
+    // Si el patrón es lowercase, hazlo aquí:
+    return array_change_key_case($arr, CASE_LOWER);
+}
+```
+
+**Atención:** Firebird devuelve los nombres de columna en MAYÚSCULAS por default. El cliente Sichat va a esperar lowercase. Convierte con `array_change_key_case($arr, CASE_LOWER)` en `normalizeRow`.
+
+Si los controllers existentes devuelven MAYÚSCULAS y lo respetan, dilo en el reporte y mantén consistencia con ellos.
+
+---
+
+## Fase 6 — Verificación
+
+### 6.1 — Sintaxis
+
+```bash
+cd Backend_microsip
+php -l app/Http/Controllers/BotCatalogoController.php
+php artisan route:list | grep "bot/"
+```
+
+Debe listar las 9 rutas con `GET` method.
+
+### 6.2 — Pruebas con curl
+
+> Estas pruebas son reales contra Firebird. **NO modifican datos**, solo leen.
+
+```bash
+# Variables (ajusta el host y el método de auth real)
+BASE="http://localhost:8001/api"  # o el puerto que use Backend_microsip
+AUTH_HEADER="Authorization: Bearer YOUR_TOKEN_HERE"  # adapta al método real
+
+# 1. Grupos de líneas (todos)
+curl -s -H "$AUTH_HEADER" "$BASE/bot/grupos_lineas" | jq '.count, .took_ms'
+
+# 2. Grupos modificados desde una fecha
+curl -s -H "$AUTH_HEADER" "$BASE/bot/grupos_lineas?modified_since=2024-01-01%2000:00:00" | jq '.count'
+
+# 3. Líneas de un grupo específico
+curl -s -H "$AUTH_HEADER" "$BASE/bot/lineas_articulos?grupo_id=1" | jq
+
+# 4. Artículos primera página
+curl -s -H "$AUTH_HEADER" "$BASE/bot/articulos_sync?limit=10" | jq '.data | length, .took_ms'
+
+# 5. Claves de un artículo
+curl -s -H "$AUTH_HEADER" "$BASE/bot/claves_articulos?articulo_id=1" | jq
+
+# 6. Claves por código exacto (cambia '12345' por una clave real)
+curl -s -H "$AUTH_HEADER" "$BASE/bot/claves_articulos?clave=12345" | jq
+
+# 7. Listas de precios
+curl -s -H "$AUTH_HEADER" "$BASE/bot/precios_empresa" | jq
+
+# 8. Precio para cliente (cambia IDs reales)
+curl -s -H "$AUTH_HEADER" "$BASE/bot/precio_articulo_cliente?cliente_id=1&articulo_id=1" | jq
+
+# 9. Precio con impuestos
+curl -s -H "$AUTH_HEADER" "$BASE/bot/precio_con_impuestos?articulo_id=1&precio=100&operacion=P" | jq
+
+# 10. Precio de lista
+curl -s -H "$AUTH_HEADER" "$BASE/bot/precio_lista?articulo_id=1" | jq
+
+# 11. Buscar cliente por teléfono (usa un teléfono real de la BD)
+curl -s -H "$AUTH_HEADER" "$BASE/bot/clientes/buscar?telefono=6141234567" | jq
+```
+
+Para cada uno valida:
+- Status HTTP 200
+- `took_ms` < 500 (si supera, está bien pero quedó logueado)
+- `count` o estructura `data` correcta
+
+Si alguno truena con error Firebird, **reporta el error textual** — probablemente sea un nombre de tabla/columna mal escrito o un SP que requiere param adicional.
+
+### 6.3 — Validación negativa
+
+```bash
+# Sin auth → debe devolver 401
+curl -s "$BASE/bot/grupos_lineas" -o /dev/null -w "%{http_code}\n"
+# Esperado: 401
+
+# Param requerido faltante → debe devolver 422
+curl -s -H "$AUTH_HEADER" "$BASE/bot/precio_articulo_cliente" -o /dev/null -w "%{http_code}\n"
+# Esperado: 422
+
+# Cliente_id inexistente → 200 con data vacío o warning, no 500
+curl -s -H "$AUTH_HEADER" "$BASE/bot/precio_articulo_cliente?cliente_id=999999&articulo_id=999999" | jq
+```
+
+---
+
+## Salida final esperada
+
+```
+✅ Prompt 4a completado
+
+Controller creado: Backend_microsip/app/Http/Controllers/BotCatalogoController.php (XX líneas)
+Rutas agregadas: 9 endpoints bajo /api/bot/*
+Patrón de auth reusado: [nombre del middleware o método]
+Patrón de respuesta JSON usado: [{data, count, took_ms} / otro]
+Convención de keys: [lowercase / UPPERCASE / otro]
+
+Columnas reales de CLIENTES detectadas:
+- CLIENTE_ID, NOMBRE, RFC, [TELEFONO1, TELEFONO2, CELULAR / otros nombres]
+- Email column: [EMAIL1 / EMAIL / no existe]
+
+Verificación curl: 11/11 endpoints responden con HTTP 200 ante input válido
+
+Pruebas reales contra Firebird:
+- grupos_lineas: N registros, X ms
+- lineas_articulos: N registros, X ms
+- articulos_sync (limit 10): 10 registros, X ms
+- claves_articulos (de un artículo): N registros, X ms
+- precios_empresa: N registros, X ms
+- precio_articulo_cliente (1 par): valor obtenido, X ms
+- precio_con_impuestos (caso simple): valor obtenido, X ms
+- precio_lista (un artículo): valor obtenido, X ms
+- clientes/buscar por teléfono (uno conocido): N matches, X ms
+
+Slow queries detectadas: [lista o "ninguna"]
+
+Hallazgos durante el trabajo:
+- [bug / divergencia con patrón / observación]
+- ninguno
+
+Pendientes:
+- Prompt 4b: cliente HTTP del lado Backend que consume estos endpoints + comando microsip:sync + scheduler
+- Optimización de búsqueda de cliente por teléfono (shadow table si en producción es lento) — Ola posterior
+```

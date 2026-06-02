@@ -1,0 +1,1 @@
+import{W as t}from"./index-DVBl4zJh.js";const r="/admin/bot-phone-numbers",s={list(){return t.get(r)},create(e){return t.post(r,e)},update(e,o){return t.put(`${r}/${e}`,o)},delete(e){return t.delete(`${r}/${e}`)},test(e){return t.post(`${r}/${e}/test`)}};export{s as B};

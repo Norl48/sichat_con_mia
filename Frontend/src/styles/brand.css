@@ -1,0 +1,1373 @@
+/* =============================================================================
+   Sichat Design System
+   Tokens semánticos + utilidades. Light/dark via [data-theme] y .v-theme--*.
+   ============================================================================= */
+
+:root {
+  /* Brand */
+  --sichat-teal: #128b7e;
+  --sichat-teal-dark: #0b6158;
+  --sichat-teal-darker: #084a43;
+  --sichat-teal-soft: #dff5f1;
+  --sichat-orange: #ff7f22;
+  --sichat-orange-dark: #c65b12;
+  --sichat-orange-soft: #fff0e4;
+
+  /* Neutrals — light theme defaults */
+  --sichat-ink: #172421;
+  --sichat-ink-soft: #344843;
+  --sichat-muted: #64736f;
+  --sichat-muted-soft: #94a39e;
+  --sichat-surface: #ffffff;
+  --sichat-surface-alt: #f5f8f7;
+  --sichat-surface-sunken: #edf2f0;
+  --sichat-border: rgba(18, 50, 45, 0.08);
+  --sichat-border-strong: rgba(18, 50, 45, 0.16);
+  --sichat-overlay: rgba(11, 20, 18, 0.45);
+
+  /* Semantic */
+  --sichat-success: #16a34a;
+  --sichat-success-soft: #dcfce7;
+  --sichat-warning: #f59e0b;
+  --sichat-warning-soft: #fef3c7;
+  --sichat-danger: #dc2626;
+  --sichat-danger-soft: #fee2e2;
+  --sichat-info: #2563eb;
+  --sichat-info-soft: #dbeafe;
+
+  /* Spacing scale (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px rgba(16, 42, 38, 0.05);
+  --shadow-sm: 0 2px 6px rgba(16, 42, 38, 0.06);
+  --shadow-md: 0 8px 20px rgba(16, 42, 38, 0.08);
+  --shadow-lg: 0 18px 36px rgba(16, 42, 38, 0.10);
+  --shadow-xl: 0 28px 64px rgba(16, 42, 38, 0.14);
+  --shadow-focus: 0 0 0 3px rgba(18, 139, 126, 0.20);
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-size-xs: 0.72rem;
+  --font-size-sm: 0.82rem;
+  --font-size-base: 0.92rem;
+  --font-size-md: 1rem;
+  --font-size-lg: 1.15rem;
+  --font-size-xl: 1.4rem;
+  --font-size-2xl: 1.75rem;
+  --font-size-3xl: 2.25rem;
+
+  --leading-tight: 1.2;
+  --leading-normal: 1.45;
+  --leading-relaxed: 1.6;
+
+  /* Layout */
+  --sidebar-rail-width: 76px;
+  --sidebar-expanded-width: 268px;
+  --topbar-height: 64px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+
+  /* Backwards-compat alias */
+  --sichat-shadow: var(--shadow-lg);
+}
+
+/* Dark theme overrides */
+.v-theme--dark {
+  --sichat-ink: #f2fbf9;
+  --sichat-ink-soft: #cfe1dc;
+  --sichat-muted: #94a39e;
+  --sichat-muted-soft: #6b7975;
+  --sichat-surface: #172421;
+  --sichat-surface-alt: #111a18;
+  --sichat-surface-sunken: #0b1412;
+  --sichat-border: rgba(255, 255, 255, 0.08);
+  --sichat-border-strong: rgba(255, 255, 255, 0.16);
+  --sichat-overlay: rgba(0, 0, 0, 0.6);
+
+  --sichat-teal-soft: rgba(18, 139, 126, 0.18);
+  --sichat-orange-soft: rgba(255, 127, 34, 0.18);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.20);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 8px 20px rgba(0, 0, 0, 0.30);
+  --shadow-lg: 0 18px 36px rgba(0, 0, 0, 0.40);
+  --shadow-xl: 0 28px 64px rgba(0, 0, 0, 0.50);
+}
+
+/* =============================================================================
+   Base
+   ============================================================================= */
+html {
+  overflow-y: auto;
+}
+
+body {
+  background: var(--sichat-surface-alt);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Scrollbar refinado */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sichat-border-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--sichat-border-strong);
+  border-radius: var(--radius-pill);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--sichat-muted);
+}
+
+/* =============================================================================
+   App shell
+   ============================================================================= */
+.sichat-app-shell {
+  background:
+    radial-gradient(circle at 0% 0%, rgba(255, 127, 34, 0.06), transparent 32rem),
+    radial-gradient(circle at 100% 100%, rgba(18, 139, 126, 0.06), transparent 32rem),
+    var(--sichat-surface-alt);
+}
+
+.v-theme--dark .sichat-app-shell {
+  background:
+    radial-gradient(circle at 0% 0%, rgba(255, 127, 34, 0.10), transparent 32rem),
+    radial-gradient(circle at 100% 100%, rgba(18, 139, 126, 0.10), transparent 32rem),
+    var(--sichat-surface-alt);
+}
+
+/* =============================================================================
+   Topbar (header global)
+   ============================================================================= */
+.sichat-topbar {
+  align-items: center;
+  background: color-mix(in srgb, var(--sichat-surface) 85%, transparent);
+  backdrop-filter: saturate(180%) blur(12px);
+  -webkit-backdrop-filter: saturate(180%) blur(12px);
+  border-bottom: 1px solid var(--sichat-border);
+  display: flex;
+  gap: var(--space-4);
+  height: var(--topbar-height);
+  padding: 0 var(--space-5);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+
+.sichat-topbar-left {
+  align-items: center;
+  display: flex;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.sichat-topbar-title {
+  color: var(--sichat-ink);
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.sichat-topbar-actions {
+  align-items: center;
+  display: flex;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.sichat-topbar-iconbtn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--sichat-ink-soft);
+  cursor: pointer;
+  display: inline-flex;
+  height: 40px;
+  justify-content: center;
+  position: relative;
+  transition: background-color var(--duration-base) var(--ease-out),
+              border-color var(--duration-base) var(--ease-out),
+              color var(--duration-base) var(--ease-out);
+  width: 40px;
+}
+
+.sichat-topbar-iconbtn:hover {
+  background: var(--sichat-surface-sunken);
+  color: var(--sichat-teal);
+}
+
+.sichat-topbar-iconbtn:focus-visible {
+  box-shadow: var(--shadow-focus);
+  outline: none;
+}
+
+.sichat-topbar-iconbtn .sichat-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+
+.sichat-badge {
+  align-items: center;
+  background: var(--sichat-orange);
+  border: 2px solid var(--sichat-surface);
+  border-radius: var(--radius-pill);
+  color: #fff;
+  display: inline-flex;
+  font-size: 0.62rem;
+  font-weight: 800;
+  height: 18px;
+  justify-content: center;
+  line-height: 1;
+  min-width: 18px;
+  padding: 0 4px;
+}
+
+.sichat-user-chip {
+  align-items: center;
+  background: var(--sichat-surface-sunken);
+  border: 1px solid var(--sichat-border);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  display: inline-flex;
+  gap: var(--space-2);
+  margin-left: var(--space-2);
+  padding: 4px 12px 4px 4px;
+  transition: background-color var(--duration-base) var(--ease-out),
+              border-color var(--duration-base) var(--ease-out);
+}
+
+.sichat-user-chip:hover {
+  background: var(--sichat-surface);
+  border-color: var(--sichat-border-strong);
+}
+
+.sichat-user-chip-avatar {
+  align-items: center;
+  background: linear-gradient(135deg, var(--sichat-teal), var(--sichat-teal-dark));
+  border-radius: var(--radius-pill);
+  color: #fff;
+  display: inline-flex;
+  font-size: 0.86rem;
+  font-weight: 800;
+  height: 32px;
+  justify-content: center;
+  text-transform: uppercase;
+  width: 32px;
+}
+
+.sichat-user-chip-name {
+  color: var(--sichat-ink);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.sichat-user-chip-role {
+  color: var(--sichat-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.1;
+}
+
+/* =============================================================================
+   Sidebar
+   ============================================================================= */
+.sichat-sidebar {
+  background: linear-gradient(180deg, var(--sichat-teal-dark) 0%, var(--sichat-teal) 100%) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.06) !important;
+  color: #ffffff !important;
+}
+
+.sichat-sidebar .v-list {
+  background: transparent !important;
+  color: inherit !important;
+  padding: var(--space-2) var(--space-2) var(--space-4);
+}
+
+.sichat-sidebar-brand {
+  align-items: center;
+  display: flex;
+  gap: var(--space-3);
+  min-height: var(--topbar-height);
+  padding: 0 var(--space-4);
+}
+
+.sichat-sidebar-brand-logo {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-md);
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 40px;
+  justify-content: center;
+  width: 40px;
+}
+
+.sichat-sidebar-brand-logo img {
+  height: 24px;
+  width: 24px;
+}
+
+.sichat-sidebar-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sichat-sidebar-brand-text strong {
+  color: #fff;
+  font-size: 0.98rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.sichat-sidebar-brand-text span {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 0.72rem;
+}
+
+.sichat-sidebar-section-label {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.10em;
+  padding: var(--space-4) var(--space-4) var(--space-2);
+  text-transform: uppercase;
+}
+
+.sichat-sidebar-item {
+  align-items: center !important;
+  border-radius: var(--radius-md) !important;
+  color: rgba(255, 255, 255, 0.86) !important;
+  cursor: pointer;
+  gap: var(--space-3);
+  margin: 2px var(--space-2) !important;
+  min-height: 44px !important;
+  padding: 0 var(--space-3) !important;
+  position: relative;
+  transition: background-color var(--duration-base) var(--ease-out),
+              color var(--duration-base) var(--ease-out);
+}
+
+.sichat-sidebar-item:hover {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff !important;
+}
+
+.sichat-sidebar-item.is-active {
+  background-color: rgba(255, 255, 255, 0.18) !important;
+  color: #ffffff !important;
+  font-weight: 700;
+}
+
+.sichat-sidebar-item.is-active::before {
+  background: var(--sichat-orange);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  content: '';
+  height: 22px;
+  left: -8px;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+}
+
+.sichat-sidebar-item-icon {
+  align-items: center;
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 1.25rem;
+  height: 24px;
+  justify-content: center;
+  width: 24px;
+}
+
+.sichat-sidebar-item-label {
+  flex: 1;
+  font-size: 0.92rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sichat-sidebar-item-chevron {
+  color: rgba(255, 255, 255, 0.6);
+  flex-shrink: 0;
+  transition: transform var(--duration-base) var(--ease-out);
+}
+
+.sichat-sidebar-item-chevron.is-expanded {
+  transform: rotate(180deg);
+}
+
+.sichat-sidebar-children {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px var(--space-2) 6px;
+  padding-left: var(--space-6);
+  position: relative;
+}
+
+.sichat-sidebar-children::before {
+  background: rgba(255, 255, 255, 0.16);
+  content: '';
+  left: var(--space-5);
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+}
+
+.sichat-sidebar-subitem {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  color: rgba(255, 255, 255, 0.78);
+  cursor: pointer;
+  display: flex;
+  font-size: 0.86rem;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  transition: background-color var(--duration-base) var(--ease-out),
+              color var(--duration-base) var(--ease-out);
+}
+
+.sichat-sidebar-subitem:hover {
+  background-color: rgba(255, 255, 255, 0.10);
+  color: #fff;
+}
+
+.sichat-sidebar-subitem.is-active {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-weight: 700;
+}
+
+/* Rail mode: hide labels but keep icons centered */
+.sichat-sidebar.v-navigation-drawer--rail .sichat-sidebar-item {
+  justify-content: center;
+  padding: 0 !important;
+}
+.sichat-sidebar.v-navigation-drawer--rail .sichat-sidebar-item-label,
+.sichat-sidebar.v-navigation-drawer--rail .sichat-sidebar-item-chevron,
+.sichat-sidebar.v-navigation-drawer--rail .sichat-sidebar-section-label,
+.sichat-sidebar.v-navigation-drawer--rail .sichat-sidebar-brand-text,
+.sichat-sidebar.v-navigation-drawer--rail .sichat-sidebar-children {
+  display: none !important;
+}
+
+.sichat-sidebar.v-navigation-drawer--rail .sichat-sidebar-brand {
+  justify-content: center;
+  padding: 0;
+}
+
+/* =============================================================================
+   Main content area
+   ============================================================================= */
+.sichat-main {
+  background: transparent !important;
+}
+
+.sichat-content {
+  margin: 0 auto;
+  max-width: 1500px;
+  padding: var(--space-6) var(--space-6) var(--space-8);
+  width: 100%;
+}
+
+@media (max-width: 700px) {
+  .sichat-content {
+    padding: var(--space-4);
+  }
+}
+
+/* =============================================================================
+   Surfaces / Cards
+   ============================================================================= */
+.sichat-surface {
+  background: var(--sichat-surface) !important;
+  border: 1px solid var(--sichat-border) !important;
+  box-shadow: var(--shadow-md) !important;
+}
+
+.sichat-card {
+  background: var(--sichat-surface);
+  border: 1px solid var(--sichat-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-5);
+  transition: border-color var(--duration-base) var(--ease-out),
+              box-shadow var(--duration-base) var(--ease-out),
+              transform var(--duration-base) var(--ease-out);
+}
+
+.sichat-card--interactive {
+  cursor: pointer;
+}
+
+.sichat-card--interactive:hover {
+  border-color: var(--sichat-border-strong);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+/* =============================================================================
+   Branded UI bits
+   ============================================================================= */
+.sichat-brand-pill {
+  align-items: center;
+  background: var(--sichat-teal-soft);
+  border: 1px solid var(--sichat-border);
+  border-radius: var(--radius-pill);
+  color: var(--sichat-teal-dark);
+  display: inline-flex;
+  font-size: var(--font-size-xs);
+  font-weight: 800;
+  gap: var(--space-2);
+  letter-spacing: 0.04em;
+  padding: 6px 12px;
+  text-transform: uppercase;
+}
+
+.v-theme--dark .sichat-brand-pill {
+  color: #c9f4ec;
+}
+
+.sichat-primary-action {
+  background: linear-gradient(135deg, var(--sichat-orange), var(--sichat-orange-dark)) !important;
+  box-shadow: 0 10px 22px rgba(255, 127, 34, 0.28) !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em !important;
+}
+
+.sichat-primary-action:hover {
+  box-shadow: 0 14px 28px rgba(255, 127, 34, 0.34) !important;
+  transform: translateY(-1px);
+}
+
+.sichat-card-title {
+  color: var(--sichat-ink);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.sichat-logo-mark {
+  max-width: 100%;
+  object-fit: contain;
+}
+
+/* =============================================================================
+   Mobile FAB toggle
+   ============================================================================= */
+.sichat-fab {
+  background: linear-gradient(135deg, var(--sichat-teal), var(--sichat-teal-dark)) !important;
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-lg);
+  color: #fff !important;
+  position: fixed;
+  right: var(--space-4);
+  top: var(--space-4);
+  z-index: 1000;
+}
+
+/* =============================================================================
+   Activity grid (cards de consultores activos / conexión, contactos, etc.)
+   ============================================================================= */
+.activity-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.activity-header {
+  align-items: flex-end;
+  background: var(--sichat-surface);
+  border: 1px solid var(--sichat-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  justify-content: space-between;
+  padding: var(--space-6);
+  position: relative;
+  overflow: hidden;
+}
+
+.activity-header::before {
+  background: radial-gradient(circle at 0% 0%, rgba(18, 139, 126, 0.10), transparent 60%);
+  content: '';
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.activity-header-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  position: relative;
+  z-index: 1;
+}
+
+.activity-header h1 {
+  color: var(--sichat-ink);
+  font-size: clamp(1.4rem, 2.2vw, 1.85rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: var(--leading-tight);
+  margin: var(--space-1) 0 0;
+}
+
+.activity-subtitle {
+  color: var(--sichat-muted);
+  font-size: var(--font-size-sm);
+  margin: 0;
+}
+
+.activity-live {
+  align-items: center;
+  background: var(--sichat-success-soft);
+  border: 1px solid color-mix(in srgb, var(--sichat-success) 30%, transparent);
+  border-radius: var(--radius-pill);
+  color: var(--sichat-success);
+  display: inline-flex;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  gap: var(--space-2);
+  padding: 6px 12px;
+  position: relative;
+  z-index: 1;
+}
+
+.activity-live-dot {
+  background: var(--sichat-success);
+  border-radius: 50%;
+  height: 8px;
+  width: 8px;
+  box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.7);
+  animation: sichat-pulse 1.8s ease-out infinite;
+}
+
+@keyframes sichat-pulse {
+  0%   { box-shadow: 0 0 0 0   rgba(22, 163, 74, 0.55); }
+  70%  { box-shadow: 0 0 0 10px rgba(22, 163, 74, 0); }
+  100% { box-shadow: 0 0 0 0   rgba(22, 163, 74, 0); }
+}
+
+.activity-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+.activity-card {
+  background: var(--sichat-surface);
+  border: 1px solid var(--sichat-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  text-align: left;
+  transition: border-color var(--duration-base) var(--ease-out),
+              box-shadow var(--duration-base) var(--ease-out),
+              transform var(--duration-base) var(--ease-out);
+}
+
+button.activity-card {
+  font: inherit;
+  width: 100%;
+}
+
+.activity-card:hover {
+  border-color: var(--sichat-border-strong);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+.activity-card:focus-visible {
+  box-shadow: var(--shadow-focus);
+  outline: none;
+}
+
+.activity-card.is-inactive {
+  opacity: 0.88;
+}
+
+.activity-card-head {
+  align-items: center;
+  display: flex;
+  gap: var(--space-3);
+}
+
+.activity-avatar {
+  align-items: center;
+  border-radius: 50%;
+  color: #fff;
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 1.1rem;
+  font-weight: 800;
+  height: 48px;
+  justify-content: center;
+  position: relative;
+  text-transform: uppercase;
+  width: 48px;
+}
+
+.activity-avatar-status {
+  background: var(--sichat-muted);
+  border: 2px solid var(--sichat-surface);
+  border-radius: 50%;
+  bottom: -2px;
+  height: 14px;
+  position: absolute;
+  right: -2px;
+  width: 14px;
+}
+
+.activity-avatar-status.is-active {
+  background: var(--sichat-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sichat-success) 30%, transparent);
+}
+
+.activity-avatar-status.is-inactive {
+  background: #cbd5d1;
+}
+
+.activity-card-id {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.activity-name {
+  color: var(--sichat-ink);
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-status-chip {
+  align-items: center;
+  background: var(--sichat-surface-sunken);
+  border-radius: var(--radius-pill);
+  color: var(--sichat-muted);
+  display: inline-flex;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  gap: 6px;
+  padding: 3px 10px;
+  width: fit-content;
+}
+
+.activity-status-chip.is-active {
+  background: var(--sichat-success-soft);
+  color: var(--sichat-success);
+}
+
+.activity-status-chip.is-inactive {
+  background: var(--sichat-surface-sunken);
+  color: var(--sichat-muted);
+}
+
+.activity-status-dot {
+  background: currentColor;
+  border-radius: 50%;
+  height: 6px;
+  width: 6px;
+}
+
+.activity-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.activity-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.activity-row-label {
+  align-items: center;
+  color: var(--sichat-muted);
+  display: inline-flex;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  gap: 6px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.activity-row-value {
+  color: var(--sichat-ink);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.activity-row-value--ellipsis {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.activity-card-footer {
+  align-items: center;
+  border-top: 1px dashed var(--sichat-border);
+  color: var(--sichat-teal);
+  display: flex;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  gap: var(--space-1);
+  justify-content: flex-end;
+  padding-top: var(--space-3);
+  transition: gap var(--duration-base) var(--ease-out);
+}
+
+.activity-card:hover .activity-card-footer {
+  gap: var(--space-2);
+}
+
+.activity-empty {
+  align-items: center;
+  background: var(--sichat-surface);
+  border: 1px dashed var(--sichat-border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--sichat-muted);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-weight: 600;
+  padding: var(--space-12) var(--space-6);
+  text-align: center;
+}
+
+.activity-empty p {
+  margin: 0;
+}
+
+/* =============================================================================
+   Page shell + header pattern (para vistas tipo tabla / formulario)
+   ============================================================================= */
+.page-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.page-header {
+  align-items: flex-end;
+  background: var(--sichat-surface);
+  border: 1px solid var(--sichat-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  justify-content: space-between;
+  overflow: hidden;
+  padding: var(--space-6);
+  position: relative;
+}
+
+.page-header::before {
+  background: radial-gradient(circle at 0% 0%, rgba(18, 139, 126, 0.10), transparent 60%);
+  content: '';
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.page-header--orange::before {
+  background: radial-gradient(circle at 0% 0%, rgba(255, 127, 34, 0.10), transparent 60%);
+}
+
+.page-header-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.page-header h1 {
+  color: var(--sichat-ink);
+  font-size: clamp(1.4rem, 2.2vw, 1.85rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: var(--leading-tight);
+  margin: var(--space-1) 0 0;
+}
+
+.page-header-subtitle {
+  color: var(--sichat-muted);
+  font-size: var(--font-size-sm);
+  margin: 0;
+}
+
+.page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 700px) {
+  .page-header {
+    padding: var(--space-5);
+  }
+  .page-header-actions {
+    width: 100%;
+  }
+  .page-header-actions > * {
+    flex: 1;
+  }
+}
+
+/* Data card: contenedor de tabla / contenido principal */
+.data-card {
+  background: var(--sichat-surface);
+  border: 1px solid var(--sichat-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.data-card__toolbar {
+  align-items: center;
+  border-bottom: 1px solid var(--sichat-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+}
+
+.data-card__toolbar-left {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.data-card__toolbar-right {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+  min-width: 240px;
+}
+
+@media (max-width: 700px) {
+  .data-card__toolbar-right {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+.data-card__body {
+  padding: 0;
+}
+
+/* Vuetify data-table refinada dentro de .data-card */
+.data-card .v-data-table {
+  background: transparent !important;
+  color: var(--sichat-ink);
+}
+
+.data-card .v-data-table .v-data-table__th,
+.data-card .v-data-table thead th {
+  background: var(--sichat-surface-sunken) !important;
+  color: var(--sichat-muted) !important;
+  font-size: var(--font-size-xs) !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.data-card .v-data-table tbody tr {
+  transition: background-color var(--duration-base) var(--ease-out);
+}
+
+.data-card .v-data-table tbody tr:hover {
+  background: var(--sichat-surface-sunken) !important;
+}
+
+.data-card .v-data-table .v-data-table-footer {
+  background: var(--sichat-surface) !important;
+  border-top: 1px solid var(--sichat-border);
+}
+
+/* Botones de acción (icon buttons sobrios) */
+.action-btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--sichat-muted);
+  cursor: pointer;
+  display: inline-flex;
+  height: 36px;
+  justify-content: center;
+  margin: 0 2px;
+  transition: background-color var(--duration-base) var(--ease-out),
+              border-color var(--duration-base) var(--ease-out),
+              color var(--duration-base) var(--ease-out);
+  width: 36px;
+}
+
+.action-btn:hover {
+  background: var(--sichat-surface-sunken);
+  border-color: var(--sichat-border-strong);
+  color: var(--sichat-ink);
+}
+
+.action-btn:focus-visible {
+  box-shadow: var(--shadow-focus);
+  outline: none;
+}
+
+.action-btn--edit:hover  { color: var(--sichat-info); border-color: color-mix(in srgb, var(--sichat-info) 25%, transparent); }
+.action-btn--view:hover  { color: var(--sichat-teal); border-color: color-mix(in srgb, var(--sichat-teal) 25%, transparent); }
+.action-btn--success:hover { color: var(--sichat-success); border-color: color-mix(in srgb, var(--sichat-success) 25%, transparent); }
+.action-btn--danger:hover  { color: var(--sichat-danger); border-color: color-mix(in srgb, var(--sichat-danger) 25%, transparent); }
+
+/* Status pills (genéricos para tablas/listas) */
+.status-pill {
+  align-items: center;
+  background: var(--sichat-surface-sunken);
+  border-radius: var(--radius-pill);
+  color: var(--sichat-muted);
+  display: inline-flex;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  gap: 6px;
+  padding: 4px 10px;
+  width: fit-content;
+}
+
+.status-pill::before {
+  background: currentColor;
+  border-radius: 50%;
+  content: '';
+  height: 6px;
+  width: 6px;
+}
+
+.status-pill--success { background: var(--sichat-success-soft); color: var(--sichat-success); }
+.status-pill--warning { background: var(--sichat-warning-soft); color: var(--sichat-warning); }
+.status-pill--danger  { background: var(--sichat-danger-soft);  color: var(--sichat-danger); }
+.status-pill--info    { background: var(--sichat-info-soft);    color: var(--sichat-info); }
+.status-pill--teal    { background: var(--sichat-teal-soft);    color: var(--sichat-teal-dark); }
+
+/* Filter toggle: switch tipo segmented */
+.filter-segmented {
+  background: var(--sichat-surface-sunken);
+  border: 1px solid var(--sichat-border);
+  border-radius: var(--radius-md);
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+}
+
+.filter-segmented button {
+  background: transparent;
+  border: none;
+  border-radius: calc(var(--radius-md) - 4px);
+  color: var(--sichat-muted);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  padding: 6px 14px;
+  transition: background-color var(--duration-base) var(--ease-out),
+              color var(--duration-base) var(--ease-out);
+}
+
+.filter-segmented button.is-active {
+  background: var(--sichat-surface);
+  box-shadow: var(--shadow-xs);
+  color: var(--sichat-ink);
+}
+
+.filter-segmented button:hover:not(.is-active) {
+  color: var(--sichat-ink);
+}
+
+/* Empty state genérico */
+.empty-state {
+  align-items: center;
+  color: var(--sichat-muted);
+  display: flex;
+  flex-direction: column;
+  font-weight: 600;
+  gap: var(--space-2);
+  padding: var(--space-12) var(--space-6);
+  text-align: center;
+}
+
+/* Form fields refinados (sin override de Vuetify pero con utilidades) */
+.form-grid {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.form-grid--2col {
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 640px) {
+  .form-grid--2col { grid-template-columns: 1fr 1fr; }
+}
+
+/* Dialog refinado */
+.sichat-dialog .v-card {
+  border-radius: var(--radius-xl) !important;
+  border: 1px solid var(--sichat-border) !important;
+  box-shadow: var(--shadow-xl) !important;
+}
+
+.sichat-dialog-header {
+  align-items: center;
+  border-bottom: 1px solid var(--sichat-border);
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-5);
+}
+
+.sichat-dialog-title {
+  color: var(--sichat-ink);
+  font-size: var(--font-size-lg);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.sichat-dialog-body {
+  padding: var(--space-5);
+}
+
+/* =============================================================================
+   Settings layout (sidebar nav + content panel)
+   ============================================================================= */
+.config-layout {
+  align-items: start;
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: 280px 1fr;
+}
+
+@media (max-width: 900px) {
+  .config-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.config-nav {
+  background: var(--sichat-surface);
+  border: 1px solid var(--sichat-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+  position: sticky;
+  top: calc(var(--topbar-height) + var(--space-3));
+}
+
+@media (max-width: 900px) {
+  .config-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    position: static;
+  }
+}
+
+.config-nav-item {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--sichat-ink-soft);
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  text-align: left;
+  transition: background-color var(--duration-base) var(--ease-out),
+              border-color var(--duration-base) var(--ease-out),
+              color var(--duration-base) var(--ease-out);
+}
+
+.config-nav-item:hover:not(.is-active) {
+  background: var(--sichat-surface-sunken);
+}
+
+.config-nav-item.is-active {
+  background: var(--sichat-teal-soft);
+  border-color: color-mix(in srgb, var(--sichat-teal) 25%, transparent);
+  color: var(--sichat-teal-dark);
+}
+
+.v-theme--dark .config-nav-item.is-active {
+  color: #c9f4ec;
+}
+
+.config-nav-icon {
+  flex-shrink: 0;
+}
+
+.config-nav-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  min-width: 0;
+}
+
+.config-nav-label {
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+}
+
+.config-nav-description {
+  color: var(--sichat-muted);
+  font-size: var(--font-size-xs);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.config-nav-item.is-active .config-nav-description {
+  color: color-mix(in srgb, var(--sichat-teal-dark) 70%, var(--sichat-muted));
+}
+
+@media (max-width: 900px) {
+  .config-nav-item {
+    flex-shrink: 0;
+    min-width: 200px;
+  }
+}
+
+.config-content {
+  display: flex;
+  flex-direction: column;
+}
+
+.config-content-header {
+  align-items: center;
+  border-bottom: 1px solid var(--sichat-border);
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+  padding: var(--space-5);
+}
+
+.config-content-header h2 {
+  color: var(--sichat-ink);
+  font-size: var(--font-size-lg);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+.config-content-header p {
+  color: var(--sichat-muted);
+  font-size: var(--font-size-sm);
+  margin: 2px 0 0;
+}
+
+.config-content-body {
+  padding: var(--space-5);
+}
+
+.config-section-title {
+  align-items: center;
+  color: var(--sichat-ink);
+  display: flex;
+  font-size: var(--font-size-sm);
+  font-weight: 800;
+  gap: var(--space-2);
+  letter-spacing: 0.04em;
+  margin: var(--space-3) 0;
+  text-transform: uppercase;
+}
+
+.config-section-title:first-child {
+  margin-top: 0;
+}
+
+.config-info {
+  align-items: center;
+  background: var(--sichat-warning-soft);
+  border: 1px solid color-mix(in srgb, var(--sichat-warning) 25%, transparent);
+  border-radius: var(--radius-md);
+  color: var(--sichat-warning);
+  display: flex;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+}
+
+.config-info strong {
+  color: var(--sichat-ink);
+}
+
+.config-actions {
+  border-top: 1px dashed var(--sichat-border);
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+}
+
+/* =============================================================================
+   Legacy aliases (compat con código existente)
+   ============================================================================= */
+.hover-Color:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+}
