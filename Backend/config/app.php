@@ -170,6 +170,7 @@ return [
         App\Providers\RouteServiceProvider::class,
         App\Providers\FlowMakerServiceProvider::class,
         App\Providers\MicrosipServiceProvider::class,
+        App\Providers\KnowledgeServiceProvider::class,
         Maatwebsite\Excel\ExcelServiceProvider::class,
 
     ])->toArray(),

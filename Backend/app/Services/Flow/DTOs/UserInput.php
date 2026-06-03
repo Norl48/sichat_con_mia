@@ -25,6 +25,7 @@ final class UserInput
         public readonly ?string $selectionId = null,
         public readonly ?array $location = null,
         public readonly ?string $mediaUrl = null,
+        public readonly ?string $mediaBase64 = null,
         public readonly array $raw = [],
     ) {}
 }

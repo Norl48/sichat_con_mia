@@ -32,9 +32,18 @@ export default {
         return axios.get('/admin/ai-settings')
     },
     saveAiSettings(data) {
-        return axios.put('/admin/ai-settings',data)
+        return axios.put('/admin/ai-settings', data)
     },
     testAiSettings() {
         return axios.post('/admin/ai-settings/test')
+    },
+    getOpenAiSettings() {
+        return axios.get('/admin/ai-settings/openai')
+    },
+    saveOpenAiSettings(data) {
+        return axios.put('/admin/ai-settings/openai', data)
+    },
+    testOpenAiSettings() {
+        return axios.post('/admin/ai-settings/openai/test')
     },
 }

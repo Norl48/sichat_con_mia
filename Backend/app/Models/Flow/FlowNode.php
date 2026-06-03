@@ -41,6 +41,7 @@ class FlowNode extends Model
     public const TYPE_AI_COLLECT = 'ai_collect';
     public const TYPE_AI_CLASSIFY = 'ai_classify';
     public const TYPE_AI_AGENT = 'ai_agent';
+    public const TYPE_MIA_AGENT = 'mia_agent';
     public const TYPE_HANDOFF_HUMAN = 'handoff_human';
     public const TYPE_CANCEL_PROCESS = 'cancel_process';
     public const TYPE_SEND_PAYMENT_LINK = 'send_payment_link';
@@ -96,6 +97,7 @@ class FlowNode extends Model
             self::TYPE_AI_COLLECT,
             self::TYPE_AI_CLASSIFY,
             self::TYPE_AI_AGENT,
+            self::TYPE_MIA_AGENT,
             self::TYPE_HANDOFF_HUMAN,
             self::TYPE_CANCEL_PROCESS,
             self::TYPE_SEND_PAYMENT_LINK,

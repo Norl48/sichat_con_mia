@@ -161,7 +161,133 @@
             <div class="config-actions">
                 <v-btn class="sichat-primary-action" rounded="lg" block size="large" elevation="0" :loading="saving" @click="save">
                     <v-icon start>mdi-content-save-outline</v-icon>
-                    Guardar configuracion
+                    Guardar configuracion DeepSeek
+                </v-btn>
+            </div>
+
+            <v-divider class="my-6" />
+
+            <!-- OpenAI -->
+            <div class="font-weight-bold text-subtitle-1 mb-3">
+                <v-icon start color="success">mdi-brain</v-icon>
+                OpenAI — Embeddings (base de conocimiento MIA)
+            </div>
+
+            <v-card variant="outlined" class="ai-panel mb-3">
+                <v-card-text>
+                    <div class="font-weight-medium mb-1">API Key de OpenAI</div>
+                    <div class="text-caption text-grey mb-2">
+                        Usada para indexar los manuales CHM. Puedes crearla en
+                        <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener" class="text-decoration-none">
+                            platform.openai.com/api-keys
+                            <v-icon icon="mdi-open-in-new" size="x-small" />
+                        </a>
+                    </div>
+
+                    <v-text-field
+                        v-model="openaiKeyInput"
+                        :type="showOpenaiKey ? 'text' : 'password'"
+                        :placeholder="openai.key_set ? 'Key guardada en BD' : 'sk-proj-...'"
+                        density="comfortable"
+                        variant="outlined"
+                        rounded="lg"
+                        hide-details
+                        prepend-inner-icon="mdi-key-outline"
+                        :append-inner-icon="showOpenaiKey ? 'mdi-eye-off' : 'mdi-eye'"
+                        @click:append-inner="showOpenaiKey = !showOpenaiKey"
+                    />
+
+                    <div v-if="openai.key_set" class="text-caption text-success mt-2">
+                        <v-icon icon="mdi-check-circle-outline" size="x-small" />
+                        Key guardada en BD
+                    </div>
+                    <div v-else-if="openai.env_key_set" class="text-caption text-info mt-2">
+                        <v-icon icon="mdi-information-outline" size="x-small" />
+                        Usando key de .env (OPENAI_API_KEY)
+                    </div>
+                    <div v-else class="text-caption text-error mt-2">
+                        <v-icon icon="mdi-alert-circle-outline" size="x-small" />
+                        No hay API key configurada
+                    </div>
+
+                    <div class="text-caption text-grey mt-1">
+                        Modelo activo: <strong>{{ openai.embed_model }}</strong>
+                    </div>
+                </v-card-text>
+            </v-card>
+
+            <v-card variant="outlined" class="ai-panel mb-3">
+                <v-card-text>
+                    <div class="ai-row mb-2">
+                        <div class="font-weight-medium">Probar conexion</div>
+                        <v-spacer />
+                        <v-btn
+                            class="sichat-secondary-action"
+                            rounded="lg"
+                            size="small"
+                            elevation="0"
+                            :loading="testingOpenai"
+                            @click="testOpenAiConnection"
+                        >
+                            <v-icon start>mdi-connection</v-icon>
+                            Probar ahora
+                        </v-btn>
+                    </div>
+
+                    <div v-if="openai.last_tested_at" class="text-caption">
+                        Ultimo test:
+                        <span :class="openai.last_test_status === 'success' ? 'text-success' : 'text-error'">
+                            <v-icon
+                                :icon="openai.last_test_status === 'success' ? 'mdi-check-circle-outline' : 'mdi-close-circle-outline'"
+                                size="x-small"
+                            />
+                            {{ formatDate(openai.last_tested_at) }}
+                        </span>
+                        <div class="text-grey mt-1">{{ openai.last_test_message }}</div>
+                    </div>
+
+                    <v-alert
+                        v-if="openaiTestResult"
+                        :type="openaiTestResult.status === 'success' ? 'success' : 'error'"
+                        density="compact"
+                        variant="tonal"
+                        class="mt-3"
+                        closable
+                        @click:close="openaiTestResult = null"
+                    >
+                        {{ openaiTestResult.message }}
+                        <span v-if="openaiTestResult.latency_ms"> - {{ openaiTestResult.latency_ms }}ms</span>
+                    </v-alert>
+                </v-card-text>
+            </v-card>
+
+            <v-card v-if="openai.knowledge_stats" variant="outlined" class="ai-panel mb-3">
+                <v-card-text>
+                    <div class="font-weight-medium mb-2">Base de conocimiento MIA</div>
+                    <v-row dense>
+                        <v-col cols="6" sm="4">
+                            <div class="text-caption text-grey">Chunks indexados</div>
+                            <div class="text-h6">{{ formatNumber(openai.knowledge_stats.total_chunks) }}</div>
+                        </v-col>
+                        <v-col cols="6" sm="4">
+                            <div class="text-caption text-grey">Tokens procesados</div>
+                            <div class="text-h6">{{ formatNumber(openai.knowledge_stats.total_tokens) }}</div>
+                        </v-col>
+                        <v-col cols="6" sm="4">
+                            <div class="text-caption text-grey">Costo estimado (indexacion)</div>
+                            <div class="text-h6">${{ openai.knowledge_stats.cost_estimate_usd }} USD</div>
+                        </v-col>
+                    </v-row>
+                    <div class="text-caption text-grey mt-2">
+                        Precio de referencia text-embedding-3-small: $0.02/1M tokens.
+                    </div>
+                </v-card-text>
+            </v-card>
+
+            <div class="config-actions">
+                <v-btn class="sichat-primary-action" rounded="lg" block size="large" elevation="0" :loading="savingOpenai" @click="saveOpenAi">
+                    <v-icon start>mdi-content-save-outline</v-icon>
+                    Guardar configuracion OpenAI
                 </v-btn>
             </div>
         </div>
@@ -183,9 +309,17 @@ const loading = ref(true)
 const saving = ref(false)
 const testing = ref(false)
 const testResult = ref(null)
+
+const openai = ref({})
+const openaiKeyInput = ref('')
+const showOpenaiKey = ref(false)
+const savingOpenai = ref(false)
+const testingOpenai = ref(false)
+const openaiTestResult = ref(null)
+
 const snackbar = reactive({ show: false, color: 'success', text: '' })
 
-onMounted(() => load())
+onMounted(() => { load(); loadOpenAi() })
 
 async function load() {
     try {
@@ -234,6 +368,48 @@ async function testConnection() {
         await load()
     } finally {
         testing.value = false
+    }
+}
+
+async function loadOpenAi() {
+    try {
+        const response = await ConfiguracionService.getOpenAiSettings()
+        openai.value = response.data.data
+    } catch (error) {
+        notify('error', 'Error al cargar config OpenAI: ' + getErrorMessage(error))
+    }
+}
+
+async function saveOpenAi() {
+    try {
+        savingOpenai.value = true
+        const payload = {}
+        if (openaiKeyInput.value.trim()) {
+            payload.api_key = openaiKeyInput.value.trim()
+        }
+        await ConfiguracionService.saveOpenAiSettings(payload)
+        openaiKeyInput.value = ''
+        await loadOpenAi()
+        notify('success', 'Configuracion OpenAI guardada')
+    } catch (error) {
+        notify('error', 'Error al guardar OpenAI: ' + getErrorMessage(error))
+    } finally {
+        savingOpenai.value = false
+    }
+}
+
+async function testOpenAiConnection() {
+    try {
+        testingOpenai.value = true
+        openaiTestResult.value = null
+        const response = await ConfiguracionService.testOpenAiSettings()
+        openaiTestResult.value = response.data
+        await loadOpenAi()
+    } catch (error) {
+        openaiTestResult.value = error.response?.data || { status: 'error', message: getErrorMessage(error) }
+        await loadOpenAi()
+    } finally {
+        testingOpenai.value = false
     }
 }
 

@@ -503,6 +503,7 @@ class FlowBuilderController extends Controller
                     ['type' => FlowNode::TYPE_AI_COLLECT, 'label' => 'Recolectar con IA', 'icon' => 'mdi-robot-outline', 'defaultPayload' => ['prompt' => '', 'variable_name' => '']],
                     ['type' => FlowNode::TYPE_AI_CLASSIFY, 'label' => 'Clasificar con IA', 'icon' => 'mdi-robot-confused', 'defaultPayload' => ['prompt' => '', 'categories' => []]],
                     ['type' => FlowNode::TYPE_AI_AGENT, 'label' => 'Agente IA', 'icon' => 'mdi-robot-happy', 'defaultPayload' => ['prompt' => '', 'tools' => ['identificar_cliente', 'buscar_articulo', 'consultar_precio', 'consultar_stock', 'agregar_carrito', 'ver_carrito', 'quitar_carrito', 'crear_pedido', 'crear_pago', 'mostrar_imagen_articulo']]],
+                    ['type' => FlowNode::TYPE_MIA_AGENT, 'label' => 'MIA Microsip IA', 'icon' => 'mdi-robot-love', 'defaultPayload' => ['prompt' => '', 'tone' => 'neutral', 'temperature' => 0.3]],
                 ],
             ],
             [

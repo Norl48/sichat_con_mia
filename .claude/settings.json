@@ -242,7 +242,17 @@
       "Bash(curl -s --max-time 5 http://127.0.0.1:8765/)",
       "Bash(grep -v \"^$\")",
       "Bash(grep -c \"\\\\\\\\\\\\\\\\DB::\\\\|\\\\\\\\\\\\\\\\Http::\\\\|\\\\\\\\\\\\\\\\Validator::\\\\|\\\\\\\\\\\\\\\\Log::\" \"e:\\\\SistemasLaravelVue\\\\Sichat-vue\\\\Backend\\\\app\\\\Http\\\\Controllers\\\\PlantillasController.php\")",
-      "Read(//e/SistemasLacesaraLaravelVue/Sichat-vue/Backend/app/Http/Controllers/**)"
+      "Read(//e/SistemasLacesaraLaravelVue/Sichat-vue/Backend/app/Http/Controllers/**)",
+      "Read(//c/Program Files/7-Zip/**)",
+      "Bash(dir \"e:\\\\SistemasLaravelVue\\\\Sichat-vue - con agente de soporte microsip\\\\Backend\" /s /b)",
+      "PowerShell(Get-Content \"E:\\\\SistemasLaravelVue\\\\Sichat-vue - con agente de soporte microsip\\\\Backend\\\\storage\\\\logs\\\\laravel.log\" -Tail 120 | Select-String -Pattern \"mia_agent|MiaAgent|BuscarEnAyuda|KnowledgeSearch|WhatsApp|incoming|FlowExecution|HandlerException|NoHandler\" | Select-Object -Last 30 | ForEach-Object { $_.Line })",
+      "PowerShell(Get-Content \"E:\\\\SistemasLaravelVue\\\\Sichat-vue - con agente de soporte microsip\\\\Backend\\\\storage\\\\logs\\\\laravel.log\" -Tail 200 | Select-String -Pattern \"ERROR|WARNING|error|exception|flow|FlowExecution|handler|mia|No handler\" | ForEach-Object { $_.Line } | Select-Object -Last 40)",
+      "PowerShell(cd \"E:\\\\SistemasLaravelVue\\\\Sichat-vue - con agente de soporte microsip\\\\Backend\"; php artisan tinker --execute=\"$flows = App\\\\Models\\\\Flow\\\\Flow::with\\('botPhoneNumber'\\)->orderByDesc\\('updated_at'\\)->take\\(5\\)->get\\(['id','name','is_active','bot_phone_id','updated_at']\\); foreach\\(\\\\$flows as \\\\$f\\) { echo \\\\$f->id.' | '.\\\\$f->name.' | activo='.\\(\\\\$f->is_active?'SI':'NO'\\).' | phone_id='.\\(\\\\$f->bot_phone_id ?? 'NULL'\\).PHP_EOL; }\")",
+      "PowerShell(cd \"E:\\\\SistemasLaravelVue\\\\Sichat-vue - con agente de soporte microsip\\\\Backend\"; php artisan tinker --execute=\"foreach\\(App\\\\Models\\\\Flow\\\\Flow::orderByDesc\\('updated_at'\\)->take\\(5\\)->get\\(\\) as \\\\$f\\){ echo \\\\$f->id.' | '.\\\\$f->name.' | activo='.\\(\\\\$f->is_active?'SI':'NO'\\).' | phone_id='.\\(\\\\$f->bot_phone_id ?? 'NULL'\\).PHP_EOL; }\")",
+      "PowerShell(Get-Content \"E:\\\\SistemasLaravelVue\\\\Sichat-vue - con agente de soporte microsip\\\\Backend\\\\storage\\\\logs\\\\laravel.log\" -Tail 30 | ForEach-Object { $_.Substring\\(0, [Math]::Min\\($_.Length, 200\\)\\) })",
+      "Bash(php -l app/Services/Flow/Handlers/MiaAgentNodeHandler.php)",
+      "Bash(php -l app/Providers/KnowledgeServiceProvider.php)",
+      "PowerShell(Get-Content \"E:\\\\SistemasLaravelVue\\\\Sichat-vue - con agente de soporte microsip\\\\Backend\\\\storage\\\\logs\\\\laravel.log\" -Tail 50 | ForEach-Object { $_.Substring\\(0, [Math]::Min\\($_.Length, 300\\)\\) })"
     ],
     "additionalDirectories": [
       "C:\\Users\\Usuario\\AppData\\Local\\Temp\\sichat-full-stage"

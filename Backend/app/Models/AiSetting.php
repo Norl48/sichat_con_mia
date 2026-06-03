@@ -56,4 +56,9 @@ class AiSetting extends Model
     {
         return self::firstOrCreate(['provider' => 'deepseek']);
     }
+
+    public static function openai(): self
+    {
+        return self::firstOrCreate(['provider' => 'openai']);
+    }
 }

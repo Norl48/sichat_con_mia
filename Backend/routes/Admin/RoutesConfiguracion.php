@@ -19,6 +19,10 @@ Route::prefix('admin')->group(function () {
     Route::put('/ai-settings', [AiSettingsController::class, 'update']);
     Route::post('/ai-settings/test', [AiSettingsController::class, 'test']);
 
+    Route::get('/ai-settings/openai', [AiSettingsController::class, 'showOpenAi']);
+    Route::put('/ai-settings/openai', [AiSettingsController::class, 'updateOpenAi']);
+    Route::post('/ai-settings/openai/test', [AiSettingsController::class, 'testOpenAi']);
+
     Route::get('/bot-phone-numbers', [BotPhoneNumberController::class, 'index']);
     Route::post('/bot-phone-numbers', [BotPhoneNumberController::class, 'store']);
     Route::put('/bot-phone-numbers/{botPhoneNumber}', [BotPhoneNumberController::class, 'update']);

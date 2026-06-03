@@ -141,8 +141,28 @@ class AgentNodeHandler extends AbstractAiNodeHandler
             $note = $this->resolvePedidoConfirmation($execution, $node, $input);
             $this->persist($execution, FlowAgentMessage::ROLE_USER, $note);
             $messages[] = ['role' => 'user', 'content' => $note];
+        } elseif ($input !== null && $input->kind === UserInput::KIND_AUDIO && $input->text === null) {
+            $this->sendText($execution, $node, 'No pude procesar tu mensaje de voz. Por favor escribe tu pregunta.');
+            return HandlerResult::waitInput();
+        } elseif ($input !== null && $input->kind === UserInput::KIND_IMAGE) {
+            if ($input->mediaBase64 === null) {
+                $this->sendText($execution, $node, 'No pude recibir la imagen. ¿Puedes describir tu problema por escrito?');
+                return HandlerResult::waitInput();
+            }
+            // Persiste una nota breve (no el base64 enorme) y envia la imagen a DeepSeek vision.
+            $this->persist($execution, FlowAgentMessage::ROLE_USER, '(El usuario envio una imagen)');
+            $messages[] = [
+                'role' => 'user',
+                'content' => [
+                    ['type' => 'image_url', 'image_url' => ['url' => $input->mediaBase64, 'detail' => 'low']],
+                    ['type' => 'text', 'text' => 'Analiza esta imagen. Si muestra un error de Microsip, describelo con detalle para que pueda ayudarte.'],
+                ],
+            ];
+            $this->sendWaitMessageIfSet($execution, $node, $payload);
         } elseif ($input !== null && trim((string) $input->text) !== '') {
-            $userText = trim((string) $input->text);
+            $userText = $input->kind === UserInput::KIND_AUDIO
+                ? '(Mensaje de voz): ' . trim($input->text)
+                : trim((string) $input->text);
             $this->persist($execution, FlowAgentMessage::ROLE_USER, $userText);
             $messages[] = ['role' => 'user', 'content' => $userText];
             $this->sendWaitMessageIfSet($execution, $node, $payload);
@@ -785,7 +805,7 @@ class AgentNodeHandler extends AbstractAiNodeHandler
         return ['enviado' => true, 'articulo_id' => $articuloId, 'clave' => $clave, 'url' => $url];
     }
 
-    private function buildRegistry(): AgentToolRegistry
+    protected function buildRegistry(): AgentToolRegistry
     {
         $registry = new AgentToolRegistry();
 
@@ -813,7 +833,7 @@ class AgentNodeHandler extends AbstractAiNodeHandler
      * @param array<int, string>|null $enabled
      * @return array<int, array<string, mixed>>
      */
-    private function controlToolDefinitions(?array $enabled): array
+    protected function controlToolDefinitions(?array $enabled): array
     {
         $defs = [
             [
@@ -905,7 +925,7 @@ class AgentNodeHandler extends AbstractAiNodeHandler
         return $defs;
     }
 
-    private const TONOS = [
+    protected const TONOS = [
         'neutral' => 'Tono neutral y claro.',
         'formal' => 'Tono formal y profesional.',
         'friendly' => 'Tono amigable y cercano.',
@@ -915,7 +935,7 @@ class AgentNodeHandler extends AbstractAiNodeHandler
     /**
      * @param array<string, mixed> $payload
      */
-    private function buildSystemPrompt(string $persona, array $payload): string
+    protected function buildSystemPrompt(string $persona, array $payload): string
     {
         $tono = self::TONOS[$payload['tone'] ?? 'neutral'] ?? self::TONOS['neutral'];
 

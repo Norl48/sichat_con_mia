@@ -47,7 +47,18 @@ async function onSave() {
         snackbar.show = true
     } catch (e) {
         if (e.response?.status === 422 && e.response?.data?.errors) {
-            validation.errors = e.response.data.errors
+            const raw = e.response.data.errors
+            // NodePayloadValidator devuelve array; FormRequest devuelve objeto {campo: [msgs]}
+            if (Array.isArray(raw)) {
+                validation.errors = raw
+            } else {
+                validation.errors = Object.entries(raw).map(([field, messages]) => ({
+                    node_id: field,
+                    label: field,
+                    type: '',
+                    messages: Array.isArray(messages) ? messages : [String(messages)],
+                }))
+            }
             validation.open = true
             return
         }
@@ -173,25 +184,19 @@ async function iterateAi() {
                     <p class="text-body-2 mb-3">
                         Hay nodos que necesitan completar su configuracion antes de guardar:
                     </p>
-                    <v-list density="compact">
-                        <v-list-item v-for="err in validation.errors" :key="err.node_id">
-                            <v-list-item-title class="font-weight-medium">
-                                {{ err.label }}
-                                <v-chip size="x-small" class="ml-1">{{ err.type }}</v-chip>
-                            </v-list-item-title>
-                            <v-list-item-subtitle>
-                                <ul class="ml-4">
-                                    <li v-for="(msg, i) in err.messages" :key="i" class="text-error">
-                                        {{ msg }}
-                                    </li>
-                                </ul>
-                            </v-list-item-subtitle>
-                        </v-list-item>
-                    </v-list>
+                    <div v-for="err in validation.errors" :key="err.node_id" class="val-error-item mb-3">
+                        <div class="val-error-header">
+                            <strong>{{ err.label || err.node_id }}</strong>
+                            <v-chip size="small" color="secondary" class="ml-2">{{ err.type }}</v-chip>
+                        </div>
+                        <ul class="val-error-messages mt-1">
+                            <li v-for="(msg, i) in err.messages" :key="i">{{ msg }}</li>
+                        </ul>
+                    </div>
                 </v-card-text>
-                <v-card-actions>
+                <v-card-actions class="pa-4">
                     <v-spacer />
-                    <v-btn color="primary" @click="validation.open = false">Entendido</v-btn>
+                    <v-btn color="primary" variant="elevated" @click="validation.open = false">Entendido</v-btn>
                 </v-card-actions>
             </v-card>
         </v-dialog>
@@ -235,6 +240,26 @@ async function iterateAi() {
     flex: 1;
     min-width: 0;
     position: relative;
+}
+
+.val-error-item {
+    padding: 8px 12px;
+    border-left: 3px solid rgb(var(--v-theme-error));
+    background: rgba(var(--v-theme-error), 0.05);
+    border-radius: 0 4px 4px 0;
+}
+
+.val-error-header {
+    display: flex;
+    align-items: center;
+    font-size: 14px;
+}
+
+.val-error-messages {
+    padding-left: 18px;
+    margin: 0;
+    font-size: 13px;
+    color: rgb(var(--v-theme-error));
 }
 
 .properties {

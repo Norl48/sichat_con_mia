@@ -15,6 +15,7 @@ use App\Services\Flow\FlowIntegrationService;
 use App\Services\Flow\FlowResolver;
 use App\Services\Flow\FlowResumeService;
 use App\Services\Flow\Handlers\AgentNodeHandler;
+use App\Services\Flow\Handlers\MiaAgentNodeHandler;
 use App\Services\Flow\Handlers\AiClassifyNodeHandler;
 use App\Services\Flow\Handlers\AiCollectNodeHandler;
 use App\Services\Flow\Handlers\AiMessageNodeHandler;
@@ -92,6 +93,7 @@ class FlowMakerServiceProvider extends ServiceProvider
             AiCollectNodeHandler::class,
             AiClassifyNodeHandler::class,
             AgentNodeHandler::class,
+            MiaAgentNodeHandler::class,
             SurveyNodeHandler::class,
         ];
 

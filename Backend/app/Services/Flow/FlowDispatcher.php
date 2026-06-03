@@ -128,10 +128,22 @@ class FlowDispatcher
         }
         $haystack = mb_strtolower(trim($input->text));
 
-        foreach ($keywords as $kw) {
-            if (!is_string($kw) || $kw === '') {
+        // Normaliza keywords: si el usuario escribió "Hola, Hi" como un solo string
+        // con comas, se expande en tokens individuales para no requerir la cadena completa.
+        $expanded = [];
+        foreach ($keywords as $raw) {
+            if (!is_string($raw) || $raw === '') {
                 continue;
             }
+            foreach (preg_split('/\s*,\s*/', $raw) as $part) {
+                $part = trim($part);
+                if ($part !== '') {
+                    $expanded[] = $part;
+                }
+            }
+        }
+
+        foreach ($expanded as $kw) {
             $kw = mb_strtolower($kw);
 
             // Coincidencia exacta o como subcadena (comportamiento original).

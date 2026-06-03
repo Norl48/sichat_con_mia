@@ -20,6 +20,7 @@ import AiMessageForm from './forms/AiMessageForm.vue'
 import AiCollectForm from './forms/AiCollectForm.vue'
 import AiClassifyForm from './forms/AiClassifyForm.vue'
 import AiAgentForm from './forms/AiAgentForm.vue'
+import MiaAgentForm from './forms/MiaAgentForm.vue'
 import SurveyForm from './forms/SurveyForm.vue'
 import MicrosipArticuloPickerForm from './forms/MicrosipArticuloPickerForm.vue'
 import MicrosipBuscarArticuloForm from './forms/MicrosipBuscarArticuloForm.vue'
@@ -61,6 +62,7 @@ const FORM_MAP = {
     ai_collect: AiCollectForm,
     ai_classify: AiClassifyForm,
     ai_agent: AiAgentForm,
+    mia_agent: MiaAgentForm,
     survey: SurveyForm,
     microsip_articulo_picker: MicrosipArticuloPickerForm,
     microsip_buscar_articulo: MicrosipBuscarArticuloForm,

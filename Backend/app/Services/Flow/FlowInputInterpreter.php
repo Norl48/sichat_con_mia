@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services\Flow;
 
+use App\Services\Ai\WhisperClient;
 use App\Services\Flow\DTOs\UserInput;
 use App\Services\Whatsapp\WhatsAppCredentials;
 use Illuminate\Support\Facades\Http;
@@ -65,9 +66,12 @@ class FlowInputInterpreter
                 );
 
             case 'image':
+                $imageMediaUrl = $this->resolveMediaUrl($rawMessage['image']['id'] ?? null, $accessToken, $phoneId);
+                $imageBase64 = $this->downloadAsBase64($imageMediaUrl, $accessToken);
                 return new UserInput(
                     kind: UserInput::KIND_IMAGE,
-                    mediaUrl: $this->resolveMediaUrl($rawMessage['image']['id'] ?? null, $accessToken, $phoneId),
+                    mediaUrl: $imageMediaUrl,
+                    mediaBase64: $imageBase64,
                     raw: $rawMessage,
                 );
 
@@ -79,9 +83,12 @@ class FlowInputInterpreter
                 );
 
             case 'audio':
+                $audioMediaUrl = $this->resolveMediaUrl($rawMessage['audio']['id'] ?? null, $accessToken, $phoneId);
+                $transcription = $this->transcribeAudio($audioMediaUrl, $accessToken);
                 return new UserInput(
                     kind: UserInput::KIND_AUDIO,
-                    mediaUrl: $this->resolveMediaUrl($rawMessage['audio']['id'] ?? null, $accessToken, $phoneId),
+                    text: $transcription,
+                    mediaUrl: $audioMediaUrl,
                     raw: $rawMessage,
                 );
 
@@ -177,6 +184,62 @@ class FlowInputInterpreter
 
             default:
                 return new UserInput(kind: UserInput::KIND_UNKNOWN, raw: $rawMessage);
+        }
+    }
+
+    /**
+     * Descarga el contenido de una URL de Meta y lo devuelve como data URL base64.
+     * Devuelve null si la descarga falla.
+     */
+    private function downloadAsBase64(?string $mediaUrl, ?string $accessToken): ?string
+    {
+        if ($mediaUrl === null) {
+            return null;
+        }
+        try {
+            $token = ($accessToken !== null && $accessToken !== '')
+                ? $accessToken
+                : WhatsAppCredentials::accessToken();
+            $response = Http::withHeaders(['Authorization' => 'Bearer ' . $token])
+                ->timeout(30)
+                ->get($mediaUrl);
+            if (!$response->successful()) {
+                Log::warning('FlowInputInterpreter: descarga de imagen fallida', ['status' => $response->status()]);
+                return null;
+            }
+            $mime = $response->header('Content-Type') ?: 'image/jpeg';
+            $base64 = base64_encode($response->body());
+            return 'data:' . $mime . ';base64,' . $base64;
+        } catch (\Throwable $e) {
+            Log::warning('FlowInputInterpreter: downloadAsBase64 fallido', ['error' => $e->getMessage()]);
+            return null;
+        }
+    }
+
+    /**
+     * Descarga y transcribe el audio con Whisper. Devuelve null si Whisper no
+     * esta configurado o si la transcripcion falla (falla silenciosa — el
+     * handler recibe KIND_AUDIO con text=null y puede responder adecuadamente).
+     */
+    private function transcribeAudio(?string $audioUrl, ?string $accessToken): ?string
+    {
+        if ($audioUrl === null) {
+            return null;
+        }
+        try {
+            $client = WhisperClient::fromConfig();
+            if ($client === null) {
+                return null;
+            }
+            $token = ($accessToken !== null && $accessToken !== '')
+                ? $accessToken
+                : WhatsAppCredentials::accessToken();
+            $text = $client->transcribeFromMetaUrl($audioUrl, $token);
+            Log::debug('FlowInputInterpreter: audio transcrito', ['chars' => strlen($text)]);
+            return $text !== '' ? $text : null;
+        } catch (\Throwable $e) {
+            Log::warning('FlowInputInterpreter: transcripcion fallida', ['error' => $e->getMessage()]);
+            return null;
         }
     }
 
